@@ -292,7 +292,7 @@ func (m *App) handleGlobalKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		// in the file list alone: with the focus on the tree the keybar
 		// offered F and nothing happened. The console keeps its own F
 		// (filter the log).
-		m.filelist.CycleFilter()
+		m.filelist.ToggleChangedOnly()
 		return nil, true
 	case key.Matches(msg, keys.CollapseAll) && m.focus == PanelRight &&
 		(m.activeTab == TabTree || m.activeTab == TabFavorites) &&

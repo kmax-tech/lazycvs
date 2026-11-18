@@ -86,8 +86,8 @@ View & filters
   f           file pane: flat list ↔ directory tree
   ~           tree view: fold / unfold every
               subdirectory
-  F           status filter: all → * → M → C → ? →
-              all
+  F           status filter on/off: only changed
+              files (M/C/?/A/R/U)
   I           toggle hide-ignored on both panes
 
 CVS

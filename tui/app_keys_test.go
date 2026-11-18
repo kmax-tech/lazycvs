@@ -398,8 +398,13 @@ func TestFilterWorksFromEitherPane(t *testing.T) {
 		if _, handled := app.handleGlobalKey(runeKey("F")); !handled {
 			t.Fatalf("focus %v: F not handled", focus)
 		}
-		if app.filelist.filter != "*" {
-			t.Errorf("focus %v: filter = %q after one F, want \"*\"", focus, app.filelist.filter)
+		if !app.filelist.changedOnly {
+			t.Errorf("focus %v: one F did not switch the filter on", focus)
+		}
+		// F is an on/off switch: the second press is the way back.
+		app.handleGlobalKey(runeKey("F"))
+		if app.filelist.changedOnly {
+			t.Errorf("focus %v: second F did not switch the filter off", focus)
 		}
 	}
 
@@ -411,8 +416,8 @@ func TestFilterWorksFromEitherPane(t *testing.T) {
 	if _, handled := app.handleGlobalKey(runeKey("F")); handled {
 		t.Error("console focus: the file filter took F away from the console")
 	}
-	if app.filelist.filter != "" {
-		t.Errorf("console focus: file filter = %q, want unchanged", app.filelist.filter)
+	if app.filelist.changedOnly {
+		t.Error("console focus: F switched the file filter on")
 	}
 }
 

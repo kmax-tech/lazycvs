@@ -227,15 +227,15 @@ Changed files any number of levels down always get a row (attached to
 their top-level subdirectory in the tree view), so every count in a
 directory badge has a selectable file behind it.
 
-`F` filters by status code — each press cycles through:
-all → `*` (anything changed: M/C/?/A/R/U) → `M` → `C` → `?` → all.
+`F` switches the status filter on and off: on, the list shows only
+files that carry a status (M/C/?/A/R/U); a second press shows all again.
 
 The file-list header names the state it is in — view mode, whether
 ignored files are hidden, the active filter — and the count of files it
 is showing:
 
 ```
-docs/ · flat · ignored:hidden · filter:M — 3 files, 2 marked
+docs/ · flat · ignored:hidden · filter:changed — 3 files, 2 marked
 ```
 
 `I` toggles whether ignored files (`.cvsignore`-matched and
@@ -672,8 +672,8 @@ dirs = ["src/main", "docs", "tests/integration"]
 
 **Untracked-file cleanup**
 1. `1` → Tree
-2. `F` → filter by `?`
-3. `A` to mark everything under cursor's directory
+2. `F` → only changed files; the `?` rows are the untracked ones
+3. `space` on each `?` file to mark it
 4. `i` to bulk-add to `.cvsignore`, OR `D` to remove from disk
 
 **Conflict resolution**

@@ -48,7 +48,7 @@ type FileListModel struct {
 	width       int
 	height      int
 	dir         string
-	filter      string // "M", "C", "?", or "" for all
+	changedOnly bool // F: show only files that carry a status (M/C/?/A/R/U)
 	marked      map[string]bool
 	viewMode    FileViewMode
 	hideIgnored bool
@@ -211,7 +211,7 @@ func (m FileListModel) rows() []fileRow {
 			if m.hideIgnored && sd.Ignored {
 				continue
 			}
-			if m.filter != "" && !m.subDirHasMatch(sd) {
+			if m.changedOnly && !m.subDirHasMatch(sd) {
 				continue
 			}
 			rows = append(rows, fileRow{subDir: sd, isDirHeader: true})
@@ -236,13 +236,7 @@ func (m FileListModel) showFile(f *cvs.FileEntry) bool {
 }
 
 func (m FileListModel) matchesFilter(status string) bool {
-	if m.filter == "" {
-		return true
-	}
-	if m.filter == "*" {
-		return status != ""
-	}
-	return status == m.filter
+	return !m.changedOnly || status != ""
 }
 
 func (m FileListModel) subDirHasMatch(sd *SubDirGroup) bool {
@@ -300,22 +294,11 @@ func (m *FileListModel) ToggleViewMode() {
 	m.offset = 0
 }
 
-// CycleFilter steps the status filter: all → * (any change) → M → C →
-// ? → all. The cursor returns to the top because the row it was on may
-// not survive the new filter.
-func (m *FileListModel) CycleFilter() {
-	switch m.filter {
-	case "":
-		m.filter = "*" // any change
-	case "*":
-		m.filter = "M"
-	case "M":
-		m.filter = "C"
-	case "C":
-		m.filter = "?"
-	default:
-		m.filter = ""
-	}
+// ToggleChangedOnly switches the status filter between all files and
+// only those that carry a status (M/C/?/A/R/U). The cursor returns to
+// the top because the row it was on may not survive the filter.
+func (m *FileListModel) ToggleChangedOnly() {
+	m.changedOnly = !m.changedOnly
 	m.cursor = 0
 	m.offset = 0
 }
@@ -483,8 +466,8 @@ func (m FileListModel) View() string {
 				} else {
 					chips = append(chips, "ignored:shown")
 				}
-				if m.filter != "" {
-					chips = append(chips, "filter:"+m.filter)
+				if m.changedOnly {
+					chips = append(chips, "filter:changed")
 				}
 				info := sd.Name + "/ · " + strings.Join(chips, " · ") +
 					" — " + countLabel(m.FileCount(), "file")

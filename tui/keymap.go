@@ -427,7 +427,7 @@ var keyRegistry = []keyEntry{
 		helpDesc: "tree view: fold / unfold every subdirectory"},
 	{binding: keys.Filter, group: groupView, scope: scopeGlobal, tabs: fileTabs,
 		bar: 30, barSegment: "view", applies: outsideConsole,
-		section: "View & filters", helpDesc: "status filter: all → * → M → C → ? → all"},
+		section: "View & filters", helpDesc: "status filter on/off: only changed files (M/C/?/A/R/U)"},
 	{binding: keys.HideIgnored, group: groupView, scope: scopeGlobal, tabs: []Tab{TabTree},
 		bar: 40, barSegment: "view",
 		section: "View & filters", helpDesc: "toggle hide-ignored on both panes"},

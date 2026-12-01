@@ -27,8 +27,9 @@ type CVSConfig struct {
 	// whitespace — set CVS_RSH yourself for paths with spaces.
 	SSHKey string `toml:"ssh_key,omitempty" json:"ssh_key,omitempty"`
 	// HistoryDays is the time window for the `H` recent-changes view
-	// (`cvs history -D <now - HistoryDays>`). The history database is
-	// server-global, so the window is what keeps the query cheap.
+	// (`cvs rlog -d ">now - HistoryDays"` on the dir under the cursor).
+	// rlog reads every RCS file below that dir, so the window bounds
+	// the answer, not the server's work.
 	// 0 or unset means 7.
 	HistoryDays int `toml:"history_days,omitempty" json:"history_days,omitempty"`
 	// ExpectedEncoding is the text encoding the repo's files are supposed

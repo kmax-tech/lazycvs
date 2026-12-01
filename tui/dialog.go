@@ -1469,7 +1469,7 @@ func helpOutro(section string) string {
 			"Bootstrap: `lazycvs init` in an empty dir to check out a fresh\n"+
 				"module from a CVSROOT (TUI prompts for root + module).") + "\n"
 	case "CVS":
-		return mutedStyle.Render("             cvs history; window: history_days (default 7d).\n"+
+		return mutedStyle.Render("             cvs rlog; window: history_days (default 7d).\n"+
 			"             Enter on a row opens that file's History tab.") + "\n"
 	case "History tab":
 		return "\n  " + mutedStyle.Render(

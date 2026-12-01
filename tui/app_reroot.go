@@ -112,8 +112,7 @@ func (m *App) switchWorkDir(abs string) tea.Cmd {
 	m.histPending = make(map[string]bool)
 	m.histRequestID++
 	m.recentEvents = nil
-	m.recentFetched = time.Time{}
-	m.recentCoverage = time.Time{}
+	m.recentScopes = nil
 
 	m.pendingFollow = ""
 	m.initialPath = ""

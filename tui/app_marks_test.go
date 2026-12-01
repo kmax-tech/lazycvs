@@ -123,7 +123,7 @@ func TestRevertWithMarksOpensBulkDialog(t *testing.T) {
 	}
 }
 
-// A fresh repo-global cache serves H instantly for ANY directory —
+// A fresh scope serves H instantly for its dir and every dir below it —
 // no cvs round trip, dialog opens in the same frame with the
 // client-side dir filter applied.
 func TestRecentChangesServedFromCache(t *testing.T) {
@@ -140,8 +140,9 @@ func TestRecentChangesServedFromCache(t *testing.T) {
 		{Code: "M", User: "anna", Rev: "1.2", File: "f.txt", RepoDir: "mod/sub", Time: time.Now()},
 		{Code: "A", User: "timo", Rev: "1.1", File: "other.txt", RepoDir: "othermod", Time: time.Now()},
 	}
-	app.recentCoverage = time.Now().AddDate(0, 0, -7)
-	app.recentFetched = time.Now()
+	app.recentScopes = map[string]cvs.RecentScope{
+		"mod": {LastFetch: time.Now(), CoverageStart: time.Now().AddDate(0, 0, -7)},
+	}
 	app.activeTab = TabTree
 	app.focus = PanelLeft
 
@@ -173,8 +174,9 @@ func TestRecentChangesStaleCacheOpensImmediately(t *testing.T) {
 	app.recentEvents = []cvs.HistoryEvent{
 		{Code: "M", User: "anna", Rev: "1.2", File: "f.txt", RepoDir: "mod/sub", Time: time.Now()},
 	}
-	app.recentCoverage = time.Now().AddDate(0, 0, -7)
-	app.recentFetched = time.Now().Add(-30 * time.Minute) // well past the TTL
+	app.recentScopes = map[string]cvs.RecentScope{
+		"mod": {LastFetch: time.Now().Add(-30 * time.Minute), CoverageStart: time.Now().AddDate(0, 0, -7)}, // well past the TTL
+	}
 	app.activeTab = TabTree
 	app.focus = PanelLeft
 

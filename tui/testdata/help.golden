@@ -99,8 +99,8 @@ CVS
               overwrite!)
   H           recent repo changes for dir + subdirs
               (all users)
-             cvs history; window: history_days (default 7d).
-             Enter on a row opens that file's History tab.  
+             cvs rlog; window: history_days (default 7d). 
+             Enter on a row opens that file's History tab.
 
 History tab
 ───────────

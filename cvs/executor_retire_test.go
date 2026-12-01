@@ -61,3 +61,16 @@ func TestLiteralExecutorNeverRetires(t *testing.T) {
 		t.Errorf("RunReadOnly on a literal executor = %v, want nil", err)
 	}
 }
+
+// RunReadOnlyTimeout overrides the executor-wide timeout for one call:
+// a longer limit lets a slow read finish that the default would kill.
+// "/bin/sleep" stands in for a slow `cvs rlog`.
+func TestRunReadOnlyTimeoutOverridesDefault(t *testing.T) {
+	e := NewCVSExecutor(t.TempDir(), "/bin/sleep", 200*time.Millisecond, NewCommandLog(10))
+	if _, err := e.RunReadOnly("1"); err == nil {
+		t.Fatal("default 200ms timeout did not stop a 1s command")
+	}
+	if _, err := e.RunReadOnlyTimeout(5*time.Second, "1"); err != nil {
+		t.Fatalf("5s override still failed a 1s command: %v", err)
+	}
+}

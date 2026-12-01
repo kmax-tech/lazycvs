@@ -116,14 +116,18 @@ type recentEntry struct {
 }
 
 // recentChangesMsg carries the result of the `H` recent-activity query
-// (cvs history scoped to a dir + time window). output holds the raw
+// (cvs rlog scoped to a dir + time window). output holds the raw
 // combined output on error so the handler can surface cvs's own
 // explanation (e.g. missing CVSROOT/history database).
 type recentChangesMsg struct {
-	dir      string
-	days     int
-	raw      []cvs.HistoryEvent // repo-global, pre-sorted — cached on the App
-	coverage time.Time          // since when raw is complete
+	dir     string
+	days    int
+	raw     []cvs.HistoryEvent         // all cached events after the merge, newest-first
+	scopes  map[string]cvs.RecentScope // fetched dirs incl. the one just queried
+	fetched time.Time                  // when the covering fetch started
+	// storeErr: the fetch succeeded but the persistent store could not
+	// be written — shown as a banner, the result is still used.
+	storeErr error
 	entries  []recentEntry
 	// background marks a stale-while-revalidate delta fetch: the dialog
 	// already shows the local history, so the handler patches it in
@@ -512,20 +516,21 @@ type App struct {
 	// same revision pair.
 	histPending map[string]bool // keys built via pendingLog/pendingContent/pendingDiff
 
-	// Recent-changes cache (`H`). The cvs history query is repo-global
-	// and server-bound — one fetch serves EVERY directory, because the
-	// per-dir scoping (and the day window) is a client-side filter.
-	// Re-pressing H within the TTL renders instantly from here; after
-	// the TTL (or `r`) only the delta since recentFetched crosses the
-	// wire. The session cache is backed by a persistent HistoryStore
-	// on disk, so restarts also start from the last fetch instead of
-	// the full window. recentCoverage = since when the local event list
-	// is complete; a wider display window than that forces a deep
-	// fetch. Own commits/removes drop the session copy (the next H
+	// Recent-changes cache (`H`), filled from `cvs rlog` — not from
+	// `cvs history`, whose server-side record misses commits (2026-12-01:
+	// every bmst2305 commit under lecturenotes/databases). rlog is per
+	// directory and slow over a whole module (69 s on lecturenotes vs
+	// 3.4 s on lecturenotes/databases), so the cache is per scope:
+	// recentEvents holds every event seen (deduplicated across scopes),
+	// recentScopes says which repository dirs were fetched, since when
+	// they are complete and when they were last fetched. A scope also
+	// serves every dir below it. Within the TTL H renders from here;
+	// after it (or on `r`) only the delta since the covering scope's
+	// LastFetch is asked for. Backed by a persistent HistoryStore on
+	// disk. Own commits/removes drop the session copy (the next H
 	// reloads the store and tops it up incrementally).
-	recentEvents   []cvs.HistoryEvent
-	recentFetched  time.Time
-	recentCoverage time.Time
+	recentEvents []cvs.HistoryEvent
+	recentScopes map[string]cvs.RecentScope
 
 	// histRequestID + histStreams support streaming cvs log loads.
 	// Each openHistoryFor that misses the cache bumps histRequestID
@@ -1181,7 +1186,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.markedTab.Refresh(m.filelist.marked, m.resolveFileStatus)
 			// Own commits create history events the H cache can't know.
-			m.recentEvents = nil
+			m.recentEvents, m.recentScopes = nil, nil
 		} else {
 			notifyCmd = m.setResult(actionFailure("Commit", pathsLabel(msg.files), msg.err), false)
 		}
@@ -1234,30 +1239,29 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.output != "" {
 				body += "\n" + strings.TrimSpace(msg.output) + "\n"
 			}
-			body += "\nNote: `cvs history` reads the server-side CVSROOT/history\n" +
-				"database. It only exists when history logging is enabled on\n" +
-				"the server (LogHistory in CVSROOT/config) — if it was never\n" +
-				"enabled, there is nothing to query."
 			m.dialog.OpenNotice(title, body)
 			return m, nil
 		}
 		m.recentEvents = msg.raw
-		m.recentFetched = time.Now()
-		m.recentCoverage = msg.coverage
+		m.recentScopes = msg.scopes
+		var storeNote tea.Cmd
+		if msg.storeErr != nil {
+			storeNote = m.setResult(fmt.Sprintf("✗ %v", msg.storeErr), false)
+		}
 		if m.dialog.Active() && m.dialog.kind == DialogRecent && m.dialog.recentDir == msg.dir {
 			// Background delta landed while the dialog is open on the
 			// same dir — patch in place, cursor survives.
-			m.dialog.UpdateRecentEntries(msg.entries, m.recentFetched)
-			return m, nil
+			m.dialog.UpdateRecentEntries(msg.entries, msg.fetched)
+			return m, storeNote
 		}
 		if msg.background {
 			// User closed the dialog while the refresh ran; the cache is
 			// updated, nothing to show.
-			return m, nil
+			return m, storeNote
 		}
 		m.dialog.OpenRecent(title, msg.days, msg.entries)
-		m.dialog.SetRecentMeta(msg.dir, m.recentFetched)
-		return m, nil
+		m.dialog.SetRecentMeta(msg.dir, msg.fetched)
+		return m, storeNote
 
 	case recentReloadMsg:
 		// Keep the cache AND the open dialog: the refresh is an
@@ -1378,7 +1382,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			delete(m.filelist.marked, p)
 		}
 		m.markedTab.Refresh(m.filelist.marked, m.resolveFileStatus)
-		m.recentEvents = nil // scheduled removals will show up as R events
+		m.recentEvents, m.recentScopes = nil, nil // scheduled removals will show up as R events
 		var notifyCmd tea.Cmd
 		if len(msg.paths) == 1 {
 			notifyCmd = m.setResult(fmt.Sprintf("✓ Removed %s", filepath.Base(msg.paths[0])), true)

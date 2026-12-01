@@ -547,15 +547,18 @@ func (m *App) delegateKey(msg tea.KeyMsg) tea.Cmd {
 			if m.recentEvents == nil {
 				m.loadRecentStore()
 			}
+			root, err := moduleRoot(m.exec)
+			if err != nil {
+				return m.setResult(fmt.Sprintf("✗ %v", err), false)
+			}
 			windowStart := time.Now().AddDate(0, 0, -days)
-			covered := m.recentEvents != nil && !m.recentCoverage.IsZero() &&
-				!windowStart.Before(m.recentCoverage)
-			if covered && time.Since(m.recentFetched) < recentCacheTTL {
-				return m.openRecentFromCache(target, days)
+			scope, covered := cvs.BestScope(m.recentScopes, recentRepoDir(root, target), windowStart)
+			if covered && time.Since(scope.LastFetch) < recentCacheTTL {
+				return m.openRecentFromCache(target, days, scope.LastFetch)
 			}
 			if covered {
 				return tea.Batch(
-					m.openRecentFromCache(target, days),
+					m.openRecentFromCache(target, days, scope.LastFetch),
 					m.loadRecentChanges(target, days, true),
 				)
 			}

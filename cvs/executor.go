@@ -72,7 +72,7 @@ func (e *CVSExecutor) isRetired() bool {
 func (e *CVSExecutor) Run(args ...string) (*CommandResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.run(nil, nil, args...)
+	return e.run(nil, nil, e.Timeout, args...)
 }
 
 // RunReadOnly executes a read-only CVS command (status, diff, log) with a
@@ -83,7 +83,20 @@ func (e *CVSExecutor) RunReadOnly(args ...string) (*CommandResult, error) {
 	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	return e.run(e.retired, nil, args...)
+	return e.run(e.retired, nil, e.Timeout, args...)
+}
+
+// RunReadOnlyTimeout is RunReadOnly with its own time limit instead of
+// the executor-wide one — for reads known to outlast it, such as
+// `cvs rlog` over a whole module (69 s on webis's lecturenotes,
+// 2026-12-01, against a 60 s default).
+func (e *CVSExecutor) RunReadOnlyTimeout(timeout time.Duration, args ...string) (*CommandResult, error) {
+	if e.isRetired() {
+		return nil, ErrRetired
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.run(e.retired, nil, timeout, args...)
 }
 
 // RunReadOnlyStdout is RunReadOnly for commands whose stdout is file
@@ -100,7 +113,7 @@ func (e *CVSExecutor) RunReadOnlyStdout(args ...string) ([]byte, *CommandResult,
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	var stdout bytes.Buffer
-	result, err := e.run(e.retired, &stdout, args...)
+	result, err := e.run(e.retired, &stdout, e.Timeout, args...)
 	return stdout.Bytes(), result, err
 }
 
@@ -138,8 +151,8 @@ func dashPathArgs(workDir string, args []string) []string {
 // ErrRetired. stdout, when non-nil, receives the raw stdout bytes and the
 // result's text fields hold only stderr plus a size note (see
 // RunReadOnlyStdout); nil merges both streams into the result.
-func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, args ...string) (*CommandResult, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), e.Timeout)
+func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout time.Duration, args ...string) (*CommandResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	if stop != nil {
 		go func() {
@@ -219,7 +232,7 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, args ...st
 			// stream now (see executor.go::run), so a single-stream
 			// append would break the invariant and hide the timeout from
 			// the Console panel (which renders result.Stdout).
-			msg := "\nTimeout: command exceeded " + e.Timeout.String()
+			msg := "\nTimeout: command exceeded " + timeout.String()
 			result.Stdout += msg
 			result.Stderr += msg
 		}
@@ -231,7 +244,7 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, args ...st
 	e.Log.Add(*result)
 
 	if ctx.Err() == context.DeadlineExceeded {
-		return result, fmt.Errorf("command timed out after %s", e.Timeout)
+		return result, fmt.Errorf("command timed out after %s", timeout)
 	}
 
 	return result, nil

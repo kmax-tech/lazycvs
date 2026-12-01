@@ -475,18 +475,31 @@ func addArgs(workDir, path string) []string {
 	return []string{"add", path}
 }
 
-// recentCacheTTL bounds how stale a cached `cvs history` fetch may be
-// before H re-queries the server. Within the window, re-pressing H —
-// on ANY directory — renders instantly from the cache.
+// recentCacheTTL bounds how stale a cached rlog fetch may be before H
+// re-queries the server. Within the window, re-pressing H on the same
+// dir (or any dir below it) renders instantly from the cache.
 const recentCacheTTL = 5 * time.Minute
 
-// buildRecentEntries scopes the repo-global event list to dir (incl.
+// recentFetchTimeout is the time limit for H's `cvs rlog`. rlog reads
+// every RCS file below the dir on the server: 69 s for the whole
+// lecturenotes module on webis (2026-12-01), above the executor's 60 s
+// default — a module-root H must not die of the general limit.
+const recentFetchTimeout = 10 * time.Minute
+
+// recentRepoDir maps a working-copy dir to its repository dir relative
+// to CVSROOT — the key of a cache scope and the argument of `cvs rlog`.
+// The one home for that join: buildRecentEntries filters by the same.
+func recentRepoDir(root, dir string) string {
+	return filepath.ToSlash(filepath.Clean(root + "/" + dir))
+}
+
+// buildRecentEntries scopes the cached event list to dir (incl.
 // subdirs) and the display window, and attaches the two path forms
 // the dialog needs. Pure — shared by the fresh-fetch path and the
 // cache path. The stored list deliberately reaches further back than
 // the window (full local history); the window is display-only.
 func buildRecentEntries(events []cvs.HistoryEvent, root, dir string, windowStart time.Time) []recentEntry {
-	modulePrefix := filepath.Clean(root + "/" + dir)
+	modulePrefix := recentRepoDir(root, dir)
 	filtered := cvs.FilterHistoryByRepoPrefix(events, modulePrefix)
 	entries := make([]recentEntry, 0, len(filtered))
 	for _, e := range filtered {
@@ -504,9 +517,13 @@ func buildRecentEntries(events []cvs.HistoryEvent, root, dir string, windowStart
 }
 
 // historyStorePath returns the on-disk location of the persistent
-// history store for this working copy's CVSROOT (stores are shared
-// between checkouts of the same repository), plus the root string
-// used as consistency key. Empty when CVS/Root is unreadable.
+// recent-changes store for this working copy's CVSROOT (stores are
+// shared between checkouts of the same repository), plus the root
+// string used as consistency key. Empty when CVS/Root is unreadable.
+//
+// The "recent-rlog-" prefix replaced "history-" on 2026-12-01: stores
+// filled from `cvs history` lack commits that server never recorded,
+// so they must not seed the rlog-based cache.
 func historyStorePath(exec *cvs.CVSExecutor) (string, string) {
 	data, err := os.ReadFile(filepath.Join(exec.WorkDir, "CVS", "Root"))
 	if err != nil {
@@ -515,7 +532,7 @@ func historyStorePath(exec *cvs.CVSExecutor) (string, string) {
 	cvsroot := strings.TrimSpace(string(data))
 	h := fnv.New32a()
 	h.Write([]byte(cvsroot))
-	name := fmt.Sprintf("history-%08x.json", h.Sum32())
+	name := fmt.Sprintf("recent-rlog-%08x.json", h.Sum32())
 	return filepath.Join(filepath.Dir(config.DefaultConfigPath()), name), cvsroot
 }
 
@@ -523,16 +540,17 @@ func recentTitle(dir string, days int) string {
 	return fmt.Sprintf("Changes — %s (last %dd)", dir, days)
 }
 
-// openRecentFromCache serves H from the cached repo-global fetch —
-// no cvs round trip, the dialog opens in the same frame.
-func (m *App) openRecentFromCache(dir string, days int) tea.Cmd {
+// openRecentFromCache serves H from the cached events — no cvs round
+// trip, the dialog opens in the same frame. fetched is the covering
+// scope's LastFetch, shown as the cache age.
+func (m *App) openRecentFromCache(dir string, days int, fetched time.Time) tea.Cmd {
 	root, err := moduleRoot(m.exec)
 	if err != nil {
 		return m.setResult(fmt.Sprintf("✗ %v", err), false)
 	}
 	windowStart := time.Now().AddDate(0, 0, -days)
 	m.dialog.OpenRecent(recentTitle(dir, days), days, buildRecentEntries(m.recentEvents, root, dir, windowStart))
-	m.dialog.SetRecentMeta(dir, m.recentFetched)
+	m.dialog.SetRecentMeta(dir, fetched)
 	return nil
 }
 
@@ -541,16 +559,6 @@ func (m *App) openRecentFromCache(dir string, days int) tea.Cmd {
 // events; MergeHistory dedups whatever the overlap re-delivers.
 const recentSkewOverlap = 10 * time.Minute
 
-// loadRecentChanges asks the repository which files changed:
-// `cvs history -x AMR -a -D <since>`. With a prior fetch in hand the
-// query is INCREMENTAL — since = last fetch minus a skew overlap, so
-// the server only ships events that are actually new, and the result
-// merges into the cached window. Only the first fetch (or a changed
-// day window) pulls the full `days` range. The query is deliberately
-// repo-global (only -D bounds it): one result serves every directory
-// via the client-side prefix filter. Requires history logging on the
-// server (LogHistory in CVSROOT/config) — the handler explains when
-// it's unavailable.
 // loadRecentStore seeds the in-memory cache from the persistent
 // store — a synchronous local JSON read, cheap enough for the key
 // handler. Best-effort: mismatched CVSROOT or a missing file leave
@@ -565,72 +573,86 @@ func (m *App) loadRecentStore() {
 		return
 	}
 	m.recentEvents = st.Events
-	m.recentFetched = st.LastFetch
-	m.recentCoverage = st.CoverageStart
+	m.recentScopes = st.Scopes
 }
 
+// loadRecentChanges asks the repository which files below dir changed:
+// `cvs rlog -S -N -d ">since" <repo-dir>`. rlog reads the RCS files
+// themselves, so it sees every commit, unlike `cvs history`. With a
+// covering scope in hand (this dir or an ancestor, fetched far enough
+// back) the query is INCREMENTAL — since = that scope's LastFetch
+// minus a skew overlap; otherwise it pulls the full `days` window.
+// Either way the result is recorded as a scope for this dir.
 func (m *App) loadRecentChanges(dir string, days int, background bool) tea.Cmd {
 	exec := m.exec
 	gen := m.rootGen
 	prior := m.recentEvents // snapshot; App only ever replaces the slice
-	lastFetch := m.recentFetched
-	coverage := m.recentCoverage
+	priorScopes := m.recentScopes
 	return func() tea.Msg {
+		fail := func(err error, output string) tea.Msg {
+			return recentChangesMsg{dir: dir, days: days, background: background, err: err, output: output, gen: gen}
+		}
 		root, err := moduleRoot(exec)
 		if err != nil {
-			return recentChangesMsg{dir: dir, days: days, err: err, gen: gen}
+			return fail(err, "")
+		}
+		storePath, cvsroot := historyStorePath(exec)
+		if cvsroot == "" {
+			return fail(fmt.Errorf("read CVS/Root in %s: needed to map rlog paths to the working copy", exec.WorkDir), "")
 		}
 		// Session cache empty (fresh start or invalidated)? Seed from
 		// the persistent store, so even the first H of a session only
 		// fetches the delta since the previous run.
-		storePath, cvsroot := historyStorePath(exec)
 		if prior == nil && storePath != "" {
 			if st, err := cvs.LoadHistoryStore(storePath); err == nil && st.CVSRoot == cvsroot {
-				prior = st.Events
-				lastFetch = st.LastFetch
-				coverage = st.CoverageStart
+				prior, priorScopes = st.Events, st.Scopes
 			}
 		}
 
+		repoDir := recentRepoDir(root, dir)
 		windowStart := time.Now().AddDate(0, 0, -days)
-		newCoverage := coverage
-		var sinceArg string
-		if prior == nil || coverage.IsZero() || windowStart.Before(coverage) {
-			// Nothing local (or the window reaches further back than the
-			// local history is complete) — deep fetch of the full window.
-			sinceArg = windowStart.Format("2006-01-02")
-			if newCoverage.IsZero() || windowStart.Before(newCoverage) {
-				newCoverage = windowStart
-			}
-		} else {
-			// Incremental: only events since the last fetch, minus a skew
-			// overlap. Datetime precision; "GMT" because the venerable
-			// getdate parser in cvs 1.11 understands it and server-side
-			// event stamps are UTC.
-			sinceArg = lastFetch.Add(-recentSkewOverlap).UTC().Format("2006-01-02 15:04") + " GMT"
+		since, coverage := windowStart, windowStart
+		if sc, ok := cvs.BestScope(priorScopes, repoDir, windowStart); ok {
+			since, coverage = sc.LastFetch.Add(-recentSkewOverlap), sc.CoverageStart
 		}
-		r, runErr := exec.RunReadOnly("history", "-x", "AMR", "-a", "-D", sinceArg)
+		// Datetime precision; "GMT" because cvs's getdate parser
+		// understands it and RCS stamps are UTC.
+		sinceArg := ">" + since.UTC().Format("2006-01-02 15:04") + " GMT"
+		fetchStart := time.Now()
+		r, runErr := exec.RunReadOnlyTimeout(recentFetchTimeout, "-q", "rlog", "-S", "-N", "-d", sinceArg, repoDir)
 		if e := cvs.FirstFailure(r, runErr); e != nil {
 			out := ""
 			if r != nil {
 				out = r.Combined
 			}
-			return recentChangesMsg{dir: dir, days: days, background: background, err: e, output: out, gen: gen}
+			return fail(e, out)
+		}
+		fresh, err := cvs.ParseRlog(r.Stdout, cvs.CVSRootDir(cvsroot))
+		if err != nil {
+			return fail(err, "")
 		}
 		// Zero cutoff: the local history keeps everything it has ever
 		// seen (bounded by the store cap); the display window filters.
-		events := cvs.MergeHistory(prior, cvs.ParseHistory(r.Stdout), time.Time{})
+		events := cvs.MergeHistory(prior, fresh, time.Time{})
+		scopes := make(map[string]cvs.RecentScope, len(priorScopes)+1)
+		for k, v := range priorScopes {
+			scopes[k] = v
+		}
+		// LastFetch is when the query STARTED: a commit landing while
+		// rlog runs may be missing from this answer, and the next delta
+		// must still ask for it.
+		scopes[repoDir] = cvs.RecentScope{LastFetch: fetchStart, CoverageStart: coverage}
+		// A failed save keeps the fresh result (it is true) and reports
+		// the error, instead of discarding what the server just sent.
+		var storeErr error
 		if storePath != "" {
-			_ = (&cvs.HistoryStore{
-				CVSRoot:       cvsroot,
-				LastFetch:     time.Now(),
-				CoverageStart: newCoverage,
-				Events:        events,
-			}).Save(storePath)
+			if err := (&cvs.HistoryStore{CVSRoot: cvsroot, Scopes: scopes, Events: events}).Save(storePath); err != nil {
+				storeErr = fmt.Errorf("save recent-changes store %s: %w", storePath, err)
+			}
 		}
 		return recentChangesMsg{
-			gen: gen,
-			dir: dir, days: days, raw: events, coverage: newCoverage,
+			gen: gen, storeErr: storeErr,
+			dir: dir, days: days, raw: events, scopes: scopes, fetched: fetchStart,
 			background: background,
 			entries:    buildRecentEntries(events, root, dir, windowStart),
 		}

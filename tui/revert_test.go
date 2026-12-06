@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,26 +40,7 @@ func TestEntriesMarkRemoved(t *testing.T) {
 // modified by second party"). Both must end with the server's current
 // content back on disk and nothing pending.
 func TestRevertOneUndoesRemove(t *testing.T) {
-	cvsBin, err := exec.LookPath("cvs")
-	if err != nil {
-		t.Skip("cvs binary not installed")
-	}
-	root := t.TempDir()
-	repo := filepath.Join(root, "repo")
-	run := func(dir string, args ...string) {
-		t.Helper()
-		cmd := exec.Command(cvsBin, append([]string{"-Q", "-d", repo}, args...)...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("cvs %v: %v\n%s", args, err, out)
-		}
-	}
-	write := func(path, content string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	cvsBin, repo, root, run, write := cvsSandbox(t)
 
 	run(root, "init")
 	imp := filepath.Join(root, "imp")
@@ -115,5 +97,147 @@ func TestRevertOneUndoesRemove(t *testing.T) {
 	}
 	if len(out) != 0 {
 		t.Errorf("working copy not clean after revert:\n%s", out)
+	}
+}
+
+// cvsSandbox gives a test a real local CVS repository: the cvs binary,
+// the repository path, an empty temp root to check out into, `run`
+// (cvs -Q -d repo <args> in dir, fatal on failure) and `write` (a file
+// with content, fatal on failure). The repository is not initialised
+// yet — the test runs `init` and `import` itself. Skips the test when
+// cvs is not installed.
+func cvsSandbox(t *testing.T) (cvsBin, repo, root string, run func(dir string, args ...string), write func(path, content string)) {
+	t.Helper()
+	cvsBin, err := exec.LookPath("cvs")
+	if err != nil {
+		t.Skip("cvs binary not installed")
+	}
+	root = t.TempDir()
+	repo = filepath.Join(root, "repo")
+	run = func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command(cvsBin, append([]string{"-Q", "-d", repo}, args...)...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("cvs %v: %v\n%s", args, err, out)
+		}
+	}
+	write = func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return cvsBin, repo, root, run, write
+}
+
+// TestRevertOneDirectoryReplacesConflictedFiles: force update on a
+// directory must end with the server's content in every file below it.
+// `cvs update -C <dir>` alone does not get there: a file an earlier
+// update left with conflict markers is answered `C` again and stays
+// (exit 1). The markers version must survive as <file>.lazycvs-backup,
+// a locally modified file is overwritten by -C itself, and a directory
+// that exists only on the server comes along (-d).
+func TestRevertOneDirectoryReplacesConflictedFiles(t *testing.T) {
+	cvsBin, repo, root, run, write := cvsSandbox(t)
+
+	run(root, "init")
+	imp := filepath.Join(root, "imp")
+	if err := os.MkdirAll(filepath.Join(imp, "sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(imp, "sub", "conflict.txt"), "one\ntwo\nthree\n")
+	write(filepath.Join(imp, "sub", "modified.txt"), "m1\n")
+	run(imp, "import", "-m", "init", "mod", "vendor", "start")
+	run(root, "checkout", "-d", "wc", "mod")
+	run(root, "checkout", "-d", "other", "mod")
+
+	// Second party changes conflict.txt and adds a directory.
+	other := filepath.Join(root, "other")
+	write(filepath.Join(other, "sub", "conflict.txt"), "one\nTWO-server\nthree\n")
+	run(other, "commit", "-m", "second party", "sub/conflict.txt")
+	if err := os.Mkdir(filepath.Join(other, "sub", "newdir"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(other, "sub", "newdir", "n.txt"), "n1\n")
+	run(other, "add", "sub/newdir")
+	run(other, "add", "sub/newdir/n.txt")
+	run(other, "commit", "-m", "new dir", "sub/newdir/n.txt")
+
+	// Local edits; a plain update then leaves conflict.txt with markers.
+	wc := filepath.Join(root, "wc")
+	write(filepath.Join(wc, "sub", "conflict.txt"), "one\nTWO-local\nthree\n")
+	write(filepath.Join(wc, "sub", "modified.txt"), "local edit\n")
+	run(wc, "update", "sub/conflict.txt")
+	withMarkers, err := os.ReadFile(filepath.Join(wc, "sub", "conflict.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(withMarkers), "<<<<<<<") {
+		t.Fatalf("setup: conflict.txt has no conflict markers:\n%s", withMarkers)
+	}
+
+	ex := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(50))
+	if err := revertOne(ex, wc, "sub", ""); err != nil {
+		t.Fatalf("revertOne(sub): %v", err)
+	}
+
+	for path, want := range map[string]string{
+		"sub/conflict.txt":                withMarkersGone,
+		"sub/modified.txt":                "m1\n",
+		"sub/newdir/n.txt":                "n1\n",
+		"sub/conflict.txt" + backupSuffix: string(withMarkers),
+	} {
+		got, err := os.ReadFile(filepath.Join(wc, path))
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+			continue
+		}
+		if string(got) != want {
+			t.Errorf("%s content = %q, want %q", path, got, want)
+		}
+	}
+
+	cmd := exec.Command(cvsBin, "-d", repo, "-n", "-q", "update")
+	cmd.Dir = wc
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("cvs -n update: %v\n%s", err, out)
+	}
+	// What may remain: unknown files — our backup and the copy cvs -C
+	// keeps of modified.txt (.#modified.txt.<rev> is ignored by cvs).
+	if strings.TrimSpace(string(out)) != "? sub/conflict.txt"+backupSuffix {
+		t.Errorf("working copy not at the server state after revert:\n%s", out)
+	}
+}
+
+// withMarkersGone is the server's conflict.txt in
+// TestRevertOneDirectoryReplacesConflictedFiles.
+const withMarkersGone = "one\nTWO-server\nthree\n"
+
+// TestRevertOneDirectoryReportsAbortedCvs: cvs exits 1 both for "a file
+// is in conflict" and for "could not reach the repository"; only the
+// first is a result. A directory revert against a repository that is
+// gone must return an error instead of reporting success.
+func TestRevertOneDirectoryReportsAbortedCvs(t *testing.T) {
+	cvsBin, repo, root, run, write := cvsSandbox(t)
+
+	run(root, "init")
+	imp := filepath.Join(root, "imp")
+	if err := os.MkdirAll(filepath.Join(imp, "sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(imp, "sub", "f.txt"), "f1\n")
+	run(imp, "import", "-m", "init", "mod", "vendor", "start")
+	run(root, "checkout", "-d", "wc", "mod")
+	if err := os.Rename(repo, repo+".gone"); err != nil {
+		t.Fatal(err)
+	}
+
+	wc := filepath.Join(root, "wc")
+	ex := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(50))
+	err := revertOne(ex, wc, "sub", "")
+	if err == nil || !strings.Contains(err.Error(), "aborted") {
+		t.Errorf("revertOne(sub) with the repository gone = %v, want an \"aborted\" error", err)
 	}
 }

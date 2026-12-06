@@ -403,6 +403,9 @@ func (m *App) restoreBackupsInSubtree(dirPath string) tea.Cmd {
 // stays C forever. So it gets `cvs add` first, which resurrects the
 // last checked-out revision, and then `update -C` to fetch the
 // server's current one.
+//
+// A directory goes through revertDir: the whole subtree, including the
+// files below it that are already in conflict.
 func revertOne(exec *cvs.CVSExecutor, workDir, path, status string) error {
 	abs := filepath.Join(workDir, path)
 	removed, err := entryRemoved(filepath.Dir(abs), filepath.Base(path))
@@ -418,6 +421,9 @@ func revertOne(exec *cvs.CVSExecutor, workDir, path, status string) error {
 			return fmt.Errorf("cvs add %s exited %d", path, r.ExitCode)
 		}
 		status = "" // resurrected: a clean working copy, plain update -C below
+	}
+	if info, err := os.Stat(abs); err == nil && info.IsDir() {
+		return revertDir(exec, workDir, path)
 	}
 	if status == "C" {
 		// Best-effort delete: if the file is already gone the next
@@ -443,6 +449,53 @@ func revertOne(exec *cvs.CVSExecutor, workDir, path, status string) error {
 	}
 	return nil
 }
+
+// revertDir brings every file below the directory path to the server's
+// content: `cvs update -C -d -P <path>` (new server directories come
+// along, emptied ones are pruned), then, for each file cvs answers `C`,
+// the conflict sequence of revertOne.
+//
+// The second pass exists because -C does not overwrite a file an
+// earlier update left with conflict markers: cvs prints `C <file>`
+// again, leaves it as it is and exits 1 (TestRevertOneDirectory-
+// ReplacesConflictedFiles). cvs keeps its own `.#<file>.<rev>` copy of
+// every modified file -C overwrites; the conflicted files get
+// <file>.lazycvs-backup here, before they are removed and fetched anew.
+//
+// Returns an error when cvs aborted (server unreachable, no login) or a
+// conflicted file could not be fetched; the first such error wins and
+// the remaining files are still tried.
+func revertDir(exec *cvs.CVSExecutor, workDir, path string) error {
+	r, err := exec.Run("update", "-C", "-d", "-P", path)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(r.Combined, cvsAbortedMarker) {
+		return fmt.Errorf("cvs update -C %s aborted (exit %d)", path, r.ExitCode)
+	}
+	if !r.Success {
+		return fmt.Errorf("cvs update -C %s exited %d", path, r.ExitCode)
+	}
+	var firstErr error
+	for _, conflicted := range cvs.ParseUpdate(r.Stdout, "", "").Conflicts {
+		if err := exec.ValidatePath(conflicted.Path); err != nil {
+			return err
+		}
+		if writeBackupFile(workDir, conflicted.Path) {
+			exec.Log.LogFileOp("cp "+conflicted.Path+" "+conflicted.Path+backupSuffix+"  # pre-revert safety copy", nil)
+		}
+		if err := revertOne(exec, workDir, conflicted.Path, "C"); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// cvsAbortedMarker is how cvs ends its message when a command stopped
+// before doing its work: "cvs [update aborted]: connect to … failed".
+// An exit status alone cannot tell this from "a file is in conflict"
+// (both exit 1).
+const cvsAbortedMarker = " aborted]"
 
 // markedBulkPrepareBackups writes a <path>.lazycvs-backup for every
 // path that's still on disk *before* the revert goroutine touches it.

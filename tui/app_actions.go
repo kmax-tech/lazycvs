@@ -796,21 +796,30 @@ func (m *App) markedBulkIgnore(paths []string) tea.Cmd {
 // reported; the handler in App.Update shows a banner, dispatches the
 // follow-up status refresh, and (if needed) opens DialogInTheWay.
 func (m *App) doUpdatePaths(paths []string) tea.Cmd {
-	exec := m.exec
+	return updatePathsCmd(m.exec, paths, false)
+}
+
+// updatePathsCmd runs `cvs update -d -P` on paths and returns an
+// updateDoneMsg with the error, the in-the-way paths and the parsed
+// output; report is passed through (see updateDoneMsg).
+func updatePathsCmd(exec *cvs.CVSExecutor, paths []string, report bool) tea.Cmd {
 	return func() tea.Msg {
+		msg := updateDoneMsg{paths: paths, report: report}
 		if err := validatePaths(exec, paths...); err != nil {
-			return updateDoneMsg{paths: paths, err: err}
+			msg.err = err
+			return msg
 		}
 		args := append([]string{"update", "-d", "-P"}, paths...)
 		r, err := exec.Run(args...)
 		if err == nil && r != nil && !r.Success {
 			err = fmt.Errorf("cvs update exited %d", r.ExitCode)
 		}
-		var inTheWay []string
+		msg.err = err
 		if r != nil {
-			inTheWay = cvs.ParseInTheWay(r.Stderr)
+			msg.inTheWay = cvs.ParseInTheWay(r.Stderr)
+			msg.result = cvs.ParseUpdate(r.Stdout, r.Stderr, "")
 		}
-		return updateDoneMsg{paths: paths, err: err, inTheWay: inTheWay}
+		return msg
 	}
 }
 

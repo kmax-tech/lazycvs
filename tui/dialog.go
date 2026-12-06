@@ -35,6 +35,7 @@ const (
 	DialogCheckoutRoot   // CVSROOT input (lazycvs init)
 	DialogCheckoutModule // module picker after `cvs co -c` returns
 	DialogRecent         // recent repository changes (`H`), Enter jumps to History
+	DialogUpdatePreview  // what an update would change (`-action update`): update / server wins / cancel
 )
 
 type DialogModel struct {
@@ -71,6 +72,13 @@ type DialogModel struct {
 	checkoutCursor  int
 	checkoutErr     string
 	checkoutLoading string // non-empty while a bootstrap cvs call is in flight
+
+	// Update-preview dialog state: previewTarget is the path the update
+	// runs on, path its label for the title, scroll the file list;
+	// previewLocalChanges is the number of locally changed files in the
+	// dry run ("server wins" is offered only above zero).
+	previewTarget       string
+	previewLocalChanges int
 
 	// Recent-changes dialog state (`H`).
 	recentEntries   []recentEntry
@@ -322,6 +330,18 @@ func (m *DialogModel) OpenInTheWay(paths []string) {
 	if len(paths) > 0 {
 		m.path = paths[0]
 	}
+}
+
+// OpenUpdatePreview opens the dialog that shows what an update of
+// target would change (label: the target's name for the title;
+// content: updatePreviewText of the dry run) and asks: y update, r
+// server wins (only with localChanges > 0, leads to the force-update
+// confirmation), n/esc cancel.
+func (m *DialogModel) OpenUpdatePreview(target, label, content string, localChanges int) {
+	m.OpenNotice(label, content)
+	m.kind = DialogUpdatePreview
+	m.previewTarget = target
+	m.previewLocalChanges = localChanges
 }
 
 func (m *DialogModel) OpenNotice(path, content string) {
@@ -718,6 +738,8 @@ func (m DialogModel) Update(msg tea.Msg) (DialogModel, tea.Cmd) {
 			return m.updateForceUpdate(msg)
 		case DialogInTheWay:
 			return m.updateInTheWay(msg)
+		case DialogUpdatePreview:
+			return m.updateUpdatePreview(msg)
 		case DialogNotice:
 			if key.Matches(msg, keys.Escape) || msg.String() == "q" || msg.String() == "p" {
 				m.Close()
@@ -788,7 +810,7 @@ func (m DialogModel) Update(msg tea.Msg) (DialogModel, tea.Cmd) {
 // confirmation can't change anything.
 func (m *DialogModel) HandleMouse(msg tea.MouseMsg) {
 	switch m.kind {
-	case DialogHelp, DialogNotice:
+	case DialogHelp, DialogNotice, DialogUpdatePreview:
 		switch msg.Button {
 		case tea.MouseButtonWheelUp:
 			m.scroll.LineUp(3)
@@ -1007,6 +1029,28 @@ func (m DialogModel) updateForceUpdate(msg tea.KeyMsg) (DialogModel, tea.Cmd) {
 	return m, nil
 }
 
+// updateUpdatePreview handles the update-preview dialog: y confirms the
+// update, r (with local changes in the dry run) swaps to the
+// force-update confirmation for the same target, n/esc cancels; every
+// other key scrolls the list.
+func (m DialogModel) updateUpdatePreview(msg tea.KeyMsg) (DialogModel, tea.Cmd) {
+	target := m.previewTarget
+	switch {
+	case key.Matches(msg, keys.Yes):
+		m.Close()
+		return m, func() tea.Msg { return updateConfirmedMsg{target: target} }
+	case msg.String() == "r" && m.previewLocalChanges > 0:
+		m.OpenForceUpdate([]string{target})
+		return m, nil
+	case key.Matches(msg, keys.No), key.Matches(msg, keys.Escape):
+		m.Close()
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.scroll, cmd = m.scroll.Update(msg)
+	return m, cmd
+}
+
 // updateInTheWay handles the "move away" resolution dialog. The chosen
 // action applies to every blocking path; per-file editing isn't
 // supported (rare enough that the user can drop to the shell).
@@ -1098,6 +1142,8 @@ func (m DialogModel) View() string {
 		content = m.viewConflict()
 	case DialogForceUpdate:
 		content = m.viewForceUpdate()
+	case DialogUpdatePreview:
+		content = m.viewUpdatePreview()
 	case DialogInTheWay:
 		content = m.viewInTheWay()
 	case DialogNotice:
@@ -1359,11 +1405,26 @@ func (m DialogModel) viewNotice() string {
 	return b.String()
 }
 
+func (m DialogModel) viewUpdatePreview() string {
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("Update "+m.path+"?") + "\n\n")
+	b.WriteString(m.scroll.View())
+	help := "y:update (cvs update -d -P)  "
+	if m.previewLocalChanges > 0 {
+		help += fmt.Sprintf("r:server wins, overwrite %s  ", countLabel(m.previewLocalChanges, "local change"))
+	}
+	b.WriteString("\n\n" + helpStyle.Render(help+"n:cancel  j/k:scroll"))
+	return b.String()
+}
+
 func (m DialogModel) viewForceUpdate() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("Force Update") + "\n\n")
 	b.WriteString("Overwrite local changes with server version?\n\n")
 	for _, f := range m.files {
+		if f == "." {
+			f = "./  (this directory and everything below)"
+		}
 		b.WriteString("  " + f + "\n")
 	}
 	b.WriteString("\n" + lipgloss.NewStyle().Foreground(colorConflict).Render("Local changes will be lost!") + "\n\n")

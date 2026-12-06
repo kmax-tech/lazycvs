@@ -164,10 +164,16 @@ type notificationExpiredMsg struct{}
 // inTheWay carries any paths CVS reported as "move away" — local files
 // that blocked the server's version from being pulled down. The
 // handler opens DialogInTheWay so the user can resolve them.
+//
+// result is the parsed output of the update; report asks the handler to
+// list it in a notice (set by the update-preview flow, where the user
+// asked to see what changes).
 type updateDoneMsg struct {
 	paths    []string
 	err      error
 	inTheWay []string
+	result   *cvs.UpdateResult
+	report   bool
 }
 
 // actionDoneMsg is sent by async actions (add, revert) that previously ran a
@@ -238,6 +244,16 @@ func (m *App) unsavedWork() string {
 
 // pathsLabel names the files an action touched: the file itself when
 // there is one, a count otherwise.
+// targetLabel names an action's target path for banners and dialog
+// titles. The working copy itself (".") is named by its directory,
+// since "." says nothing to someone who started lazycvs from a launcher.
+func (m *App) targetLabel(target string) string {
+	if target == "." || target == "" {
+		return filepath.Base(m.exec.WorkDir) + "/"
+	}
+	return target
+}
+
 func pathsLabel(paths []string) string {
 	if len(paths) == 1 {
 		return filepath.Base(paths[0])
@@ -418,6 +434,10 @@ type App struct {
 	ui              uiSizes
 	consoleOverride int
 	initialPath     string // path to navigate to on startup
+	// startAction / startTarget: what `-action` asked for and on which
+	// path (relative to the working copy); run once from Init.
+	startAction StartAction
+	startTarget string
 
 	// Follow mode (follow.go): the latest path from the -follow FIFO
 	// waiting for the user to be idle — relative in pendingFollow when
@@ -716,11 +736,15 @@ func (m App) Init() tea.Cmd {
 		return nil
 	}
 	initEpoch := m.statusEpoch
-	return tea.Batch(
+	cmds := []tea.Cmd{
 		m.tree.Init(),
 		clockTick(),
 		backgroundDirScan(m.exec, initEpoch, m.rootGen, m.initialPath),
-	)
+	}
+	if m.startAction != StartActionNone {
+		cmds = append(cmds, func() tea.Msg { return startActionMsg{} })
+	}
+	return tea.Batch(cmds...)
 }
 
 // humanizeBootstrapErr trims the noisy "cvs [...] failed:" wrap that
@@ -1368,10 +1392,44 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			invalidateCmd = m.invalidateHistoryCache(msg.paths)
 		}
+		// The in-the-way dialog comes first; its re-run does not report.
+		if msg.report && msg.err == nil && len(msg.inTheWay) == 0 && msg.result != nil {
+			if text := updateReportText(msg.result); text != "" {
+				m.dialog.OpenNotice("Update of "+m.targetLabel(msg.paths[0]), text)
+			}
+		}
 		return m, tea.Batch(notifyCmd, m.refreshStatusForPaths(msg.paths), invalidateCmd)
 
 	case inTheWayResolveMsg:
 		return m, m.handleInTheWayResolve(msg)
+
+	case startActionMsg:
+		switch m.startAction {
+		case StartActionUpdate:
+			m.setProgress("⟳ Asking the server what an update of " + m.targetLabel(m.startTarget) + " would change…")
+			return m, previewUpdateCmd(m.exec, m.rootGen, m.startTarget)
+		case StartActionForceUpdate:
+			m.dialog.OpenForceUpdate([]string{m.startTarget})
+		}
+		return m, nil
+
+	case updatePreviewMsg:
+		if m.staleRoot(msg.gen) {
+			return m, nil
+		}
+		if msg.err != nil {
+			return m, m.setResult(actionFailure("Update check", m.targetLabel(msg.target), msg.err), false)
+		}
+		if updateTouchesNothing(msg.result) {
+			return m, m.setResult("✓ "+m.targetLabel(msg.target)+" is up to date: nothing newer on the server, no local changes", true)
+		}
+		m.clearProgress()
+		m.dialog.OpenUpdatePreview(msg.target, m.targetLabel(msg.target), updatePreviewText(msg.result), localChangeCount(msg.result))
+		return m, nil
+
+	case updateConfirmedMsg:
+		m.setProgress("⟳ Updating " + m.targetLabel(msg.target) + "…")
+		return m, updatePathsCmd(m.exec, []string{msg.target}, true)
 
 	case removeDoneMsg:
 		if msg.err != nil {

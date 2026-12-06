@@ -15,6 +15,7 @@ lazycvs ~/work/myproject      # explicit working copy
 lazycvs -cvs /opt/cvs/bin/cvs # alternate cvs binary
 lazycvs -config /tmp/cfg.toml # alternate config path
 lazycvs -follow /tmp/nav.fifo # selection follows paths written to a FIFO
+lazycvs -action update src    # open on src and preview an update of it
 ```
 
 **Follow mode** (`-follow <fifo>`) is for running lazycvs next to a file
@@ -41,6 +42,29 @@ are re-expressed under the new root); otherwise only the marks inside the
 new root stay, and lazycvs reports how many were dropped. Each switch is
 logged as `re-rooted to <path>`. Note that following the top of a whole
 repository checkout makes it the root, with a status scan to match.
+
+**Start actions** (`-action <name> [path]`) let a launcher — a file
+manager's "update this directory" key — hand the whole decision to
+lazycvs. The action runs once, on the path given (default: the current
+directory), right after the TUI is up:
+
+- `-action update` asks the server what an update would change
+  (`cvs -n -q update -d -P`, nothing is written) and lists the files:
+  newer on the server (`U`), changed locally (`M`), in conflict (`C`),
+  blocked by a local file not in CVS (`!`). `y` runs `cvs update -d -P`
+  and then lists what was fetched and what is now in conflict; `r`,
+  offered when files are changed locally, goes on to the force-update
+  question; `n` or `Esc` cancels. With nothing to do the banner says
+  "up to date" and no dialog opens. A server that cannot be reached is
+  reported as a failed check, never as "up to date".
+- `-action force-update` opens the force-update question of the `U`
+  key for the path. After `y` the server version wins for every file
+  below it, including files that already hold conflict markers. Nothing
+  is lost: cvs keeps each overwritten file as `.#<file>.<revision>`,
+  and a file with conflict markers is kept as `<file>.lazycvs-backup`.
+
+An unknown action name exits with status 2. lazycvs stays open after
+the action. conspectus uses both for its Update keys.
 
 If the current directory isn't a CVS working copy, lazycvs falls back to
 `[cvs] default_path` from your config file. If neither resolves to a CVS
@@ -308,7 +332,7 @@ are marked with `space` — the entire marked set.
 | `d`       | Show your changes to this file in the pane beside it (Files tab layout); `d` again or `Esc` closes it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `+` / `-` | Pin the dir under the cursor as favorite / unpin the selected favorite (`-` in Favorites tab only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `u`       | `cvs update` — the marked files, else the row under the cursor (a file in the file pane, a directory in the tree)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `U`       | Force update (`cvs update -C`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `U`       | Force update (`cvs update -C`; on a directory `-C -d -P`, and files below it that already hold conflict markers are fetched anew, each kept as `<file>.lazycvs-backup`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `H`       | Recent repository changes for the dir under the cursor, subdirs included: who committed/added/removed which file (`cvs rlog -S -N -d ">since" <dir>`, all users). `Enter` on a row jumps to that file's History tab (revisions, diffs, commit messages). Reads the revision logs themselves, so every commit shows up — the server's `cvs history` record, which this view used until 2026-12-01, missed whole users' commits. `A` means "first revision on its line" (`1.1`, `7.1`), `R` a removal. The events are kept in a **persistent local history** (a JSON store next to the config, keyed by CVSROOT and shared between checkouts of the same repo) per queried directory: a directory once fetched also answers for every directory below it, and later queries only fetch the delta since that fetch. Within 5 minutes re-pressing `H` there is instant with no server contact at all; the header shows the fetch age and `r` inside the dialog forces a delta refresh. The first query of a directory (or widening `history_days`) pulls the full window — the server reads every file below the directory, so the module root is slow (69 s for a large module; the limit for this query is 10 minutes). Window defaults to 7 days — set `history_days` under `[cvs]` in the config. |
 | `s`       | Refresh status (dry-run update + per-dir scan in parallel; progress in the banner)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 

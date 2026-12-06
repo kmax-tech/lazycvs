@@ -82,6 +82,8 @@ Behavior:
 | `lcvs -cvs /opt/cvs/bin/cvs`     | flags pass through to the binary           |
 | `lcvs -config /tmp/cfg.toml`     | dito                                       |
 | `lcvs -follow /tmp/nav.fifo`     | the root follows the directories written to the FIFO, re-rooting in place (see the user guide) |
+| `lcvs -action update src`        | TUI opens on `src` and asks the server what an update would change; `y` updates, `r` lets the server win (see the user guide) |
+| `lcvs -action force-update src`  | TUI opens on `src` with the force-update question (the `U` key)  |
 
 Build is **explicit** — no surprise compilation when you just want the TUI. Daily use is just `cd` into a CVS checkout and type `lcvs`.
 

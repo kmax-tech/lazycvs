@@ -68,11 +68,18 @@ func main() {
 	configPath := flag.String("config", "", "config file path")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	followPath := flag.String("follow", "", "FIFO to read absolute paths from (one per line); the selection follows them")
+	actionName := flag.String("action", "", "run once at start, on the path: \"update\" (dry run, then ask) or \"force-update\" (ask, then the server version wins)")
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Println(versionString())
 		return
+	}
+
+	startAction, err := tui.ParseStartAction(*actionName)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: -action: %v\n", err)
+		os.Exit(2)
 	}
 
 	cfgMgr := loadConfig(*configPath)
@@ -128,7 +135,7 @@ func main() {
 		}
 	}
 
-	runApp(workDir, initialPath, cfgMgr, *cvsBin, *followPath)
+	runApp(workDir, initialPath, cfgMgr, *cvsBin, *followPath, startAction)
 }
 
 // loadConfig handles the "config exists / doesn't exist / corrupt" branches
@@ -167,7 +174,7 @@ func resolveCVSBin(cfgMgr *config.ConfigManager, override string) string {
 // runSetupMode can chain into it after a successful checkout. followPath
 // ("" = off) is the -follow FIFO; it is opened before the TUI starts so a
 // bad path exits with an error instead of a silently dead follow mode.
-func runApp(workDir, initialPath string, cfgMgr *config.ConfigManager, cvsBinOverride, followPath string) {
+func runApp(workDir, initialPath string, cfgMgr *config.ConfigManager, cvsBinOverride, followPath string, startAction tui.StartAction) {
 	cfg := cfgMgr.Get()
 	var follow *os.File
 	if followPath != "" {
@@ -207,7 +214,7 @@ func runApp(workDir, initialPath string, cfgMgr *config.ConfigManager, cvsBinOve
 		}
 	}
 	executor := cvs.NewCVSExecutor(workDir, cvsPath, timeout, cmdLog)
-	app := tui.NewApp(executor, cmdLog, cfgMgr, initialPath)
+	app := tui.NewApp(executor, cmdLog, cfgMgr, initialPath).WithStartAction(startAction, initialPath)
 	p := tea.NewProgram(app, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	if follow != nil {
 		go readFollow(follow, p, cmdLog)
@@ -272,7 +279,7 @@ func runSetupMode(args []string) {
 	if newWorkDir == "" {
 		return
 	}
-	runApp(newWorkDir, "", cfgMgr, *cvsBin, "")
+	runApp(newWorkDir, "", cfgMgr, *cvsBin, "", tui.StartActionNone)
 }
 
 // runCleanBackups walks a path looking for .lazycvs-backup sidecar files

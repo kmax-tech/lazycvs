@@ -436,6 +436,15 @@ func renderPanel(title, content string, width, height int, active bool, info str
 	return strings.Join(lines, "\n")
 }
 
+// filesTitleWord names what the file pane lists: a directory's files,
+// or, during an update review, the files of the update.
+func (m App) filesTitleWord() string {
+	if m.review.listsFiles() {
+		return "Update"
+	}
+	return "Files"
+}
+
 func (m App) renderMainContent() string {
 	leftW, rightW, contentH, _ := m.layout()
 
@@ -526,11 +535,11 @@ func (m App) renderMainContent() string {
 				rightTitle = "Diff"
 			}
 		} else {
-			rightTitle = "Files — " + fullDirPath(m.filelist.dir)
+			rightTitle = m.filesTitleWord() + " — " + fullDirPath(m.filelist.dir)
 			rightInfo = fileListInfo(m.filelist)
 		}
 	case TabFavorites:
-		rightTitle = "Files — " + fullDirPath(m.filelist.dir)
+		rightTitle = m.filesTitleWord() + " — " + fullDirPath(m.filelist.dir)
 		rightInfo = fileListInfo(m.filelist)
 	case TabMarked:
 		rightTitle = "Commit"
@@ -636,6 +645,11 @@ func (m App) renderKeybar() string {
 	}
 
 	actions := m.actionRow(ctx)
+	if m.review.active() {
+		// A review replaces the action row: the keys that count now
+		// are its own, and the row says what they decide.
+		actions = truncateRow(keyStyle.Render(m.review.barText(m.targetLabel(m.review.target))), m.width)
+	}
 	return " " + nav + "\n " + actions
 }
 

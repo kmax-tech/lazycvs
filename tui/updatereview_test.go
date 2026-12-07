@@ -1,0 +1,363 @@
+package tui
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/kmax-tech/lazycvs/cvs"
+)
+
+func TestReviewPhases(t *testing.T) {
+	for _, c := range []struct {
+		phase              reviewPhase
+		active, listsFiles bool
+	}{
+		{reviewOff, false, false},
+		{reviewAsking, true, false},
+		{reviewPreview, true, true},
+		{reviewRunning, true, true},
+		{reviewResult, true, true},
+	} {
+		r := updateReview{phase: c.phase}
+		if r.active() != c.active || r.listsFiles() != c.listsFiles {
+			t.Errorf("phase %d: active %v listsFiles %v, want %v %v", c.phase, r.active(), r.listsFiles(), c.active, c.listsFiles)
+		}
+	}
+}
+
+func TestReviewEntries(t *testing.T) {
+	dry := cvs.ParseUpdate("U sub/new.txt\nP sub/patched.txt\nM mine.txt\nC both.txt\n? stray.log\n", "", "")
+	dry.InTheWay = []cvs.InTheWayEntry{{Path: "sub/blocked.txt"}}
+	got := previewEntries(dry)
+	want := map[string]string{
+		"sub/new.txt": "U", "sub/patched.txt": "U", "mine.txt": "M", "both.txt": "C", "sub/blocked.txt": "!",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("previewEntries = %v, want %v (unknown files are not part of an update)", got, want)
+	}
+	for p, code := range want {
+		if got[p] != code {
+			t.Errorf("previewEntries[%s] = %q, want %q", p, got[p], code)
+		}
+	}
+	if c := countEntries(got); c != (reviewCounts{fetched: 2, modified: 1, conflicts: 1, blocked: 1}) {
+		t.Errorf("countEntries = %+v", c)
+	}
+	if !(updateReview{entries: got}).hasLocalChanges() {
+		t.Error("hasLocalChanges = false with an M and a C entry")
+	}
+	if (updateReview{entries: map[string]string{"a": "U"}}).hasLocalChanges() {
+		t.Error("hasLocalChanges = true with only fetched files")
+	}
+
+	done := updateEntries(cvs.ParseUpdate("U a.txt\nM b.txt\nC c.txt\n? stray.log\n", "", ""))
+	if len(done) != 3 || done["a.txt"] != "U" || done["b.txt"] != "M" || done["c.txt"] != "C" {
+		t.Errorf("updateEntries = %v", done)
+	}
+
+	forced := forceEntries(revertOutcome{fetched: []string{"a.txt"}, conflictsReplaced: []string{"c.txt"}})
+	if len(forced) != 2 || forced["a.txt"] != "U" || forced["c.txt"] != "U" {
+		t.Errorf("forceEntries = %v, want both files as fetched", forced)
+	}
+}
+
+func TestReviewBarText(t *testing.T) {
+	entries := map[string]string{"a": "U", "b": "U", "c": "M", "d": "C"}
+	for _, c := range []struct {
+		name string
+		r    updateReview
+		want string
+	}{
+		{"asking", updateReview{phase: reviewAsking},
+			"Update sub/ — asking the server…  esc:cancel"},
+		{"preview with local changes", updateReview{phase: reviewPreview, entries: entries},
+			"Update sub/ — 2 U · 1 M · 1 C  u:update  U:server wins  esc:cancel"},
+		{"preview without local changes", updateReview{phase: reviewPreview, entries: map[string]string{"a": "U"}},
+			"Update sub/ — 1 U  u:update  esc:cancel"},
+		{"preview with a blocked file", updateReview{phase: reviewPreview, entries: map[string]string{"a": "U", "x": "!"}},
+			"Update sub/ — 1 U · 1 blocked  u:update  esc:cancel"},
+		{"running", updateReview{phase: reviewRunning, entries: entries},
+			"Updating sub/…"},
+		{"result", updateReview{phase: reviewResult, entries: entries},
+			"Updated sub/ — 2 fetched · 1 kept · 1 conflict  esc:close"},
+		{"forced result", updateReview{phase: reviewResult, forced: true, backups: 1, entries: map[string]string{"a": "U", "b": "U"}},
+			"Server version of sub/ — 2 fetched · 1 .lazycvs-backup  esc:close"},
+		{"failed", updateReview{phase: reviewResult, err: errors.New("cvs update exited 1"), entries: map[string]string{"a": "U"}},
+			"Update of sub/ failed: cvs update exited 1 — 1 fetched before  esc:close"},
+	} {
+		if got := c.r.barText("sub/"); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestReviewListing(t *testing.T) {
+	r := updateReview{phase: reviewPreview, target: "src", entries: map[string]string{
+		"src/top.txt":         "M",
+		"src/lib/a.txt":       "U",
+		"src/lib/deep/b.txt":  "C",
+		"src/doc/server.txt":  "U",
+		"elsewhere/other.txt": "U", // outside the target: never listed
+	}}
+	onDisk := map[string]int64{"src/top.txt": 10, "src/lib/a.txt": 20, "src/lib/deep/b.txt": 30}
+	dir, files, subDirs := r.listing(func(p string) (int64, bool) { s, ok := onDisk[p]; return s, ok })
+
+	if dir != "src" {
+		t.Errorf("dir = %q, want src", dir)
+	}
+	if len(files) != 1 || files[0].Path != "src/top.txt" || files[0].Status != "M" || files[0].Size != 10 || files[0].ServerOnly {
+		t.Errorf("files = %+v, want the one file directly in src", files)
+	}
+	if len(subDirs) != 2 || subDirs[0].Path != "src/doc" || subDirs[1].Path != "src/lib" {
+		t.Fatalf("subDirs = %+v, want src/doc and src/lib, sorted", subDirs)
+	}
+	doc, lib := subDirs[0], subDirs[1]
+	if doc.Name != "doc" || len(doc.Files) != 1 || !doc.Files[0].ServerOnly || doc.Counts.Updated != 1 {
+		t.Errorf("src/doc = %+v, want one server-only file counted as updated", doc)
+	}
+	if len(lib.Files) != 2 || lib.Files[0].Path != "src/lib/a.txt" || lib.Files[1].Path != "src/lib/deep/b.txt" {
+		t.Errorf("src/lib files = %+v, want a.txt and deep/b.txt, sorted", lib.Files)
+	}
+	if lib.Counts.Updated != 1 || lib.Counts.Conflict != 1 {
+		t.Errorf("src/lib counts = %+v, want 1 updated 1 conflict", lib.Counts)
+	}
+
+	// The working copy itself as target: no prefix to strip.
+	root := updateReview{target: ".", entries: map[string]string{"a.txt": "U", "sub/b.txt": "M"}}
+	_, files, subDirs = root.listing(func(string) (int64, bool) { return 0, true })
+	if len(files) != 1 || files[0].Path != "a.txt" || len(subDirs) != 1 || subDirs[0].Path != "sub" {
+		t.Errorf("root listing: files %+v subDirs %+v", files, subDirs)
+	}
+}
+
+// reviewTestApp is the listing fixture with a tree, a recording
+// stand-in for cvs and an open preview of the working copy: top.txt is
+// newer on the server, sub/direct.txt changed locally, sub/new.txt
+// exists only on the server.
+func reviewTestApp(t *testing.T) (app *App, argsFile string) {
+	t.Helper()
+	app = newListingTestApp(t)
+	root := app.exec.WorkDir
+	argsFile = filepath.Join(t.TempDir(), "args")
+	fake := filepath.Join(t.TempDir(), "cvs")
+	script := "#!/bin/sh\necho run >> '" + argsFile + "'\n"
+	if err := os.WriteFile(fake, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	app.exec.CVSBin = fake
+	app.exec.Timeout = 10 * time.Second
+	app.baseRevMap = map[string]string{}
+	app.staleDirs = map[string]bool{}
+	app.tree = NewTreeModel(root)
+	app.tree, _ = app.tree.Update(treeLoadedMsg{nodes: scanDir(root, ".")})
+	app.markedTab = NewMarkedTabModel()
+	app.dialog = NewDialogModel()
+	app.activeTab = TabTree
+	app.filelist.viewMode = FileViewTree
+	app.updateFileListForDir(".")
+	app.showReview(updateReview{phase: reviewPreview, target: ".", entries: map[string]string{
+		"top.txt": "U", "sub/direct.txt": "M", "sub/new.txt": "U",
+	}})
+	return app, argsFile
+}
+
+func listedPaths(app *App) string {
+	var paths []string
+	for _, r := range app.filelist.rows() {
+		if r.file != nil {
+			paths = append(paths, r.file.Path+":"+r.file.Status)
+		}
+	}
+	return strings.Join(paths, " ")
+}
+
+// The file pane lists the review's files and nothing else — whatever
+// directory a rebuild asks for and whatever filters are on — and gets
+// its view back when the review closes.
+func TestReviewHoldsTheFilePane(t *testing.T) {
+	app, _ := reviewTestApp(t)
+	const want = "top.txt:U sub/direct.txt:M sub/new.txt:U"
+	if got := listedPaths(app); got != want {
+		t.Fatalf("preview lists %q, want %q", got, want)
+	}
+	if app.filelist.viewMode != FileViewFlat || app.focus != PanelRight {
+		t.Errorf("preview: view mode %d focus %d, want flat and the file pane", app.filelist.viewMode, app.focus)
+	}
+
+	app.updateFileListForDir("sub") // the tree cursor moved
+	app.filelist.changedOnly = true
+	app.filelist.hideIgnored = true
+	if got := listedPaths(app); got != want {
+		t.Errorf("after a rebuild for another directory with filters on: %q, want %q", got, want)
+	}
+
+	// The result of the update: the fetched files are clean on disk and
+	// in statusMap, and still listed.
+	app.showReview(updateReview{phase: reviewResult, target: ".", entries: map[string]string{"sub/direct.txt": "U"}})
+	if got := listedPaths(app); got != "sub/direct.txt:U" {
+		t.Errorf("result lists %q, want the fetched file", got)
+	}
+
+	app.filelist.changedOnly = false
+	app.closeReview()
+	if app.review.active() {
+		t.Error("review still active after closeReview")
+	}
+	if app.filelist.viewMode != FileViewTree {
+		t.Errorf("view mode after the review = %d, want the tree view from before", app.filelist.viewMode)
+	}
+	if got := listedPaths(app); !strings.Contains(got, "top.txt:") || strings.Contains(got, "sub/new.txt") {
+		t.Errorf("after the review the pane lists %q, want the directory from disk", got)
+	}
+}
+
+func TestReviewKeys(t *testing.T) {
+	// A key that changes things is refused and changes nothing.
+	app, _ := reviewTestApp(t)
+	app.handleKey(runeKey(" "))
+	app.handleKey(runeKey("c"))
+	if len(app.filelist.marked) != 0 || app.dialog.Active() || app.review.phase != reviewPreview {
+		t.Errorf("space and c during a preview: marks %d dialog %v phase %d", len(app.filelist.marked), app.dialog.Active(), app.review.phase)
+	}
+	// A key that only looks passes through to the pane.
+	before := app.filelist.cursor
+	app.handleKey(runeKey("j"))
+	if app.filelist.cursor == before {
+		t.Error("j did not move the cursor during a preview")
+	}
+
+	// u in the search field is text, not a decision.
+	app, argsFile := reviewTestApp(t)
+	app.search.active = true
+	app.handleKey(runeKey("u"))
+	if app.review.phase != reviewPreview {
+		t.Errorf("u typed into the search field moved the review to phase %d", app.review.phase)
+	}
+	app.search.active = false
+
+	// u starts the update once; a second u does not start another.
+	cmd := app.handleKey(runeKey("u"))
+	if cmd == nil || app.review.phase != reviewRunning {
+		t.Fatalf("u: cmd nil %v, phase %d; want a command and reviewRunning", cmd == nil, app.review.phase)
+	}
+	if _, ok := cmd().(updateDoneMsg); !ok {
+		t.Fatalf("u produced %T, want updateDoneMsg", cmd())
+	}
+	runs, _ := os.ReadFile(argsFile)
+	if second := app.handleKey(runeKey("u")); second != nil {
+		if _, again := second().(updateDoneMsg); again {
+			t.Error("a second u started a second update")
+		}
+	}
+	if after, _ := os.ReadFile(argsFile); string(after) != string(runs) {
+		t.Error("a second u ran cvs again")
+	}
+
+	// U without local changes has nothing to overwrite; with them it
+	// asks before it overwrites.
+	app, _ = reviewTestApp(t)
+	app.review.entries = map[string]string{"top.txt": "U"}
+	app.handleKey(runeKey("U"))
+	if app.dialog.Active() {
+		t.Error("U opened the force-update question without local changes")
+	}
+	app, _ = reviewTestApp(t)
+	app.handleKey(runeKey("U"))
+	if app.dialog.kind != DialogForceUpdate || len(app.dialog.files) != 1 || app.dialog.files[0] != "." {
+		t.Errorf("U: dialog kind %d files %v, want the force-update question for the target", app.dialog.kind, app.dialog.files)
+	}
+
+	// esc cancels the preview and gives the view back.
+	app, _ = reviewTestApp(t)
+	app.handleKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if app.review.active() || app.filelist.viewMode != FileViewTree {
+		t.Errorf("esc: review active %v, view mode %d", app.review.active(), app.filelist.viewMode)
+	}
+}
+
+func TestFinishReviewedUpdate(t *testing.T) {
+	// A failed update that had already fetched a file: both are shown.
+	app, _ := reviewTestApp(t)
+	app.review.phase = reviewRunning
+	app.finishReviewedUpdate(updateDoneMsg{
+		paths: []string{"."}, err: errors.New("cvs update exited 1"),
+		result: cvs.ParseUpdate("U top.txt\n", "", ""),
+	})
+	if app.review.phase != reviewResult || app.review.err == nil || app.review.entries["top.txt"] != "U" {
+		t.Errorf("failed update: %+v, want the result phase with the error and the fetched file", app.review)
+	}
+
+	// A file held back by a local copy stays listed as blocked; the
+	// re-run replaces it and keeps what the first run fetched.
+	app, _ = reviewTestApp(t)
+	app.review.phase = reviewRunning
+	app.finishReviewedUpdate(updateDoneMsg{
+		paths: []string{"."}, inTheWay: []string{"sub/new.txt"},
+		result: cvs.ParseUpdate("U top.txt\n", "", ""),
+	})
+	if app.review.entries["sub/new.txt"] != "!" || app.review.entries["top.txt"] != "U" {
+		t.Errorf("blocked file: entries %v", app.review.entries)
+	}
+	app.finishReviewedUpdate(updateDoneMsg{paths: []string{"."}, result: cvs.ParseUpdate("U sub/new.txt\n", "", "")})
+	if app.review.entries["sub/new.txt"] != "U" || app.review.entries["top.txt"] != "U" {
+		t.Errorf("after the re-run: entries %v, want both fetched", app.review.entries)
+	}
+
+	// An update that changed nothing leaves no empty list behind.
+	app, _ = reviewTestApp(t)
+	app.review.phase = reviewRunning
+	app.finishReviewedUpdate(updateDoneMsg{paths: []string{"."}, result: cvs.ParseUpdate("", "", "")})
+	if app.review.active() {
+		t.Error("review still open after an update that changed nothing")
+	}
+}
+
+// A dry run of a subtree corrects the codes a dry run reports and
+// keeps everything else: scheduled adds and removals, files outside
+// the subtree, working revisions.
+func TestApplyDryRun(t *testing.T) {
+	app, _ := reviewTestApp(t)
+	app.statusMap = map[string]string{
+		"sub/added.txt":   "A",
+		"sub/removed.txt": "R",
+		"sub/was-mod.txt": "M", // no longer reported: clean now
+		"sub/was-new.txt": "U", // no longer reported: fetched meanwhile
+		"top.txt":         "M", // outside the target
+	}
+	app.baseRevMap = map[string]string{"sub/was-mod.txt": "1.4"}
+	app.applyDryRun("sub", cvs.ParseUpdate("U sub/server.txt\nM sub/mine.txt\n", "", ""))
+
+	want := map[string]string{
+		"sub/added.txt": "A", "sub/removed.txt": "R", "top.txt": "M",
+		"sub/server.txt": "U", "sub/mine.txt": "M",
+	}
+	if len(app.statusMap) != len(want) {
+		t.Errorf("statusMap = %v, want %v", app.statusMap, want)
+	}
+	for p, code := range want {
+		if app.statusMap[p] != code {
+			t.Errorf("statusMap[%s] = %q, want %q", p, app.statusMap[p], code)
+		}
+	}
+	if app.baseRevMap["sub/was-mod.txt"] != "1.4" {
+		t.Error("applyDryRun dropped a working revision")
+	}
+}
+
+// The file manager moving on must not move a review's target.
+func TestReviewHoldsFollow(t *testing.T) {
+	app, _ := reviewTestApp(t)
+	app.followReady = true
+	if app.followIdle() {
+		t.Error("followIdle = true during a review")
+	}
+	app.closeReview()
+	if !app.followIdle() {
+		t.Error("followIdle = false after the review closed")
+	}
+}

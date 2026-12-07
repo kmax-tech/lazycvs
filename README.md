@@ -82,7 +82,7 @@ Behavior:
 | `lcvs -cvs /opt/cvs/bin/cvs`     | flags pass through to the binary           |
 | `lcvs -config /tmp/cfg.toml`     | dito                                       |
 | `lcvs -follow /tmp/nav.fifo`     | the root follows the directories written to the FIFO, re-rooting in place (see the user guide) |
-| `lcvs -action update src`        | TUI opens on `src` and asks the server what an update would change; `y` updates, `r` lets the server win (see the user guide) |
+| `lcvs -action update src`        | TUI opens on `src` with the update review: the files an update would change, in the main view; `u` updates, `U` lets the server win (see the user guide) |
 | `lcvs -action force-update src`  | TUI opens on `src` with the force-update question (the `U` key)  |
 
 Build is **explicit** — no surprise compilation when you just want the TUI. Daily use is just `cd` into a CVS checkout and type `lcvs`.
@@ -150,7 +150,7 @@ The tab bar's right side carries the context: module, the sticky tag of the dire
 | `Ctrl-y` | copy absolute path to clipboard |
 | `i` | add to `.cvsignore` |
 | `d` | show your changes to this file in the pane beside it (`d` again closes) |
-| `u` | `cvs update`; on a directory it lists the changes first and asks |
+| `u` | `cvs update`; on a directory it opens the update review first: the affected files in the main view, then `u` again to update |
 
 The keybar's second line lists the keys that apply to the row under the cursor — `a`/`i` on an untracked file, `M` on a conflict, nothing that would be a no-op — and leads with `3 marked ▸` when a worklist exists. Keys that do not fit are counted (`+7 (?)`), never cut. `?` opens the help overlay — at the section for wherever you are, with `/` to filter it by key or description — carrying the full keymap and the three rules it follows:
 

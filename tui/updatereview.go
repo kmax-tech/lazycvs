@@ -1,0 +1,549 @@
+package tui
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/key"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/kmax-tech/lazycvs/cvs"
+)
+
+// The update review is how lazycvs shows what an update of a directory
+// would do, and afterwards what it did: in the main view, not in a
+// dialog. While it is open the file pane lists exactly the files the
+// update touches (listing), the key bar asks the question or states
+// the result (barText), and only keys that look at things pass through
+// (reviewAllows).
+//
+// updateReview is the one place that knows a review is going on. It
+// answers "what does this update do, or what did it do"; App.statusMap
+// keeps answering "how does the working copy stand now". After an
+// update the fetched files are clean in statusMap and still listed
+// here as fetched, until the review is closed.
+
+// reviewPhase is where a review stands.
+type reviewPhase int
+
+const (
+	reviewOff     reviewPhase = iota // no review
+	reviewAsking                     // the dry run is on its way
+	reviewPreview                    // the dry run is listed, the question is open
+	reviewRunning                    // the update (or force update) runs; no key starts a second one
+	reviewResult                     // the update is done, its outcome is listed
+)
+
+// updateReview is the state of one review. The zero value is "no
+// review".
+type updateReview struct {
+	phase reviewPhase
+	// target is the directory the update is for, relative to the
+	// working copy ("." for the working copy itself). It stays fixed
+	// for the whole review, wherever the tree cursor goes.
+	target string
+	// entries maps each file the update touches to its code. In the
+	// preview: U newer on the server, M changed locally, C conflict,
+	// ! blocked by a local file not in CVS. In the result: U fetched,
+	// M changed locally and kept, C now in conflict.
+	entries map[string]string
+	// err is why the update stopped early; entries then holds what it
+	// had changed up to that point.
+	err error
+	// forced marks the result of a force update ("server wins");
+	// backups is how many files with conflict markers it replaced,
+	// each kept as <file>.lazycvs-backup.
+	forced  bool
+	backups int
+	// viewBefore is the file pane's view mode from before the review,
+	// put back when it closes.
+	viewBefore FileViewMode
+}
+
+// active reports whether a review is going on, in any phase.
+func (r updateReview) active() bool { return r.phase != reviewOff }
+
+// listsFiles reports whether the file pane shows the review's files
+// instead of a directory: from the moment there is something to list.
+func (r updateReview) listsFiles() bool { return r.phase >= reviewPreview }
+
+// hasLocalChanges reports whether the preview holds files a plain
+// update would not simply replace (M or C) — the case in which "server
+// wins" is a different action from "update".
+func (r updateReview) hasLocalChanges() bool {
+	c := countEntries(r.entries)
+	return c.modified+c.conflicts > 0
+}
+
+// previewEntries turns a dry run into review entries. Unknown files
+// (`?`) are left out: an update does not touch them.
+func previewEntries(dry *cvs.UpdateResult) map[string]string {
+	entries := updateEntries(dry)
+	for _, f := range dry.InTheWay {
+		entries[f.Path] = "!"
+	}
+	return entries
+}
+
+// updateEntries turns the output of a finished update into review
+// entries. A nil result (cvs could not be started) gives none.
+func updateEntries(done *cvs.UpdateResult) map[string]string {
+	entries := make(map[string]string)
+	if done == nil {
+		return entries
+	}
+	for _, f := range done.Updated {
+		entries[f.Path] = "U"
+	}
+	for _, f := range done.Modified {
+		entries[f.Path] = "M"
+	}
+	for _, f := range done.Conflicts {
+		entries[f.Path] = "C"
+	}
+	return entries
+}
+
+// forceEntries turns the outcome of a force update into review
+// entries: every replaced file is one the server's version was fetched
+// for.
+func forceEntries(o revertOutcome) map[string]string {
+	entries := make(map[string]string, len(o.fetched)+len(o.conflictsReplaced))
+	for _, p := range o.fetched {
+		entries[p] = "U"
+	}
+	for _, p := range o.conflictsReplaced {
+		entries[p] = "U"
+	}
+	return entries
+}
+
+// reviewCounts is how many entries carry each code, in the order the
+// bar names them.
+type reviewCounts struct {
+	fetched, modified, conflicts, blocked int
+}
+
+func countEntries(entries map[string]string) reviewCounts {
+	var c reviewCounts
+	for _, code := range entries {
+		switch code {
+		case "U":
+			c.fetched++
+		case "M":
+			c.modified++
+		case "C":
+			c.conflicts++
+		case "!":
+			c.blocked++
+		}
+	}
+	return c
+}
+
+// countPart is one count with the word for it ("2", "fetched").
+type countPart struct {
+	n    int
+	word string
+}
+
+// joinCounts renders the non-zero parts as "2 U · 1 M".
+func joinCounts(parts ...countPart) string {
+	var out []string
+	for _, p := range parts {
+		if p.n > 0 {
+			out = append(out, fmt.Sprintf("%d %s", p.n, p.word))
+		}
+	}
+	return strings.Join(out, " · ")
+}
+
+// barText is the key bar's second line during a review: what is being
+// asked or what happened, then the keys that answer it. label is the
+// target's display name. The keys are the ones the action has
+// everywhere: u update, U force update.
+func (r updateReview) barText(label string) string {
+	c := countEntries(r.entries)
+	switch r.phase {
+	case reviewAsking:
+		return "Update " + label + " — asking the server…  esc:cancel"
+	case reviewPreview:
+		text := "Update " + label + " — " + joinCounts(
+			countPart{c.fetched, "U"}, countPart{c.modified, "M"},
+			countPart{c.conflicts, "C"}, countPart{c.blocked, "blocked"}) + "  u:update"
+		if r.hasLocalChanges() {
+			text += "  U:server wins"
+		}
+		return text + "  esc:cancel"
+	case reviewRunning:
+		return "Updating " + label + "…"
+	case reviewResult:
+		switch {
+		case r.err != nil:
+			return "Update of " + label + " failed: " + r.err.Error() + " — " +
+				joinCounts(countPart{len(r.entries), "fetched before"}) + "  esc:close"
+		case r.forced:
+			return "Server version of " + label + " — " + joinCounts(
+				countPart{c.fetched, "fetched"}, countPart{r.backups, backupSuffix}) + "  esc:close"
+		}
+		return "Updated " + label + " — " + joinCounts(
+			countPart{c.fetched, "fetched"}, countPart{c.modified, "kept"},
+			countPart{c.conflicts, "conflict"}) + "  esc:close"
+	}
+	return ""
+}
+
+// listing builds the file pane's content for the review: the target
+// directory, its own affected files, and one group per subdirectory
+// directly below it holding the affected files anywhere under that
+// subdirectory — the shape updateFileListForDir produces from disk.
+// Entries outside the target are not listed. sizeOf returns a file's
+// size, or false when it is not on disk (a file that exists only on
+// the server).
+func (r updateReview) listing(sizeOf func(path string) (int64, bool)) (dir string, files []cvs.FileEntry, subDirs []SubDirGroup) {
+	prefix := r.target + "/"
+	if r.target == "." || r.target == "" {
+		prefix = ""
+	}
+	groups := make(map[string]*SubDirGroup)
+	for path, code := range r.entries {
+		if !strings.HasPrefix(path, prefix) {
+			continue
+		}
+		size, onDisk := sizeOf(path)
+		entry := cvs.FileEntry{Path: path, Status: code, Size: size, ServerOnly: !onDisk}
+		rel := strings.TrimPrefix(path, prefix)
+		slash := strings.Index(rel, "/")
+		if slash < 0 {
+			files = append(files, entry)
+			continue
+		}
+		name := rel[:slash]
+		g := groups[name]
+		if g == nil {
+			g = &SubDirGroup{Name: name, Path: prefix + name}
+			groups[name] = g
+		}
+		g.Files = append(g.Files, entry)
+		switch code {
+		case "U":
+			g.Counts.Updated++
+		case "M":
+			g.Counts.Modified++
+		case "C":
+			g.Counts.Conflict++
+		}
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	for _, g := range groups {
+		sort.Slice(g.Files, func(i, j int) bool { return g.Files[i].Path < g.Files[j].Path })
+		subDirs = append(subDirs, *g)
+	}
+	sort.Slice(subDirs, func(i, j int) bool { return subDirs[i].Path < subDirs[j].Path })
+	return r.target, files, subDirs
+}
+
+// ── The review in the app ───────────────────────────────────────────
+
+// updatePreviewMsg carries the dry run a review asked for.
+type updatePreviewMsg struct {
+	target string
+	result *cvs.UpdateResult
+	err    error
+	gen    uint64
+}
+
+// previewUpdateCmd asks the server what `cvs update -d -P target` would
+// change (`cvs -n -q update -d -P target`, nothing is written) and
+// returns an updatePreviewMsg. An aborted cvs (server unreachable) is
+// an error, not an empty preview.
+func previewUpdateCmd(exec *cvs.CVSExecutor, gen uint64, target string) tea.Cmd {
+	return func() tea.Msg {
+		msg := updatePreviewMsg{target: target, gen: gen}
+		if err := exec.ValidatePath(target); err != nil {
+			msg.err = err
+			return msg
+		}
+		r, err := exec.RunReadOnly("-n", "-q", "update", "-d", "-P", target)
+		switch {
+		case err != nil:
+			msg.err = err
+		case strings.Contains(r.Combined, cvsAbortedMarker):
+			msg.err = fmt.Errorf("cvs aborted: %s", lastOutputLine(r.Combined))
+		case !r.Success:
+			msg.err = fmt.Errorf("cvs -n update exited %d", r.ExitCode)
+		default:
+			msg.result = cvs.ParseUpdate(r.Stdout, r.Stderr, "")
+		}
+		return msg
+	}
+}
+
+// lastOutputLine returns the last non-empty line of s, trimmed.
+func lastOutputLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+// previewUpdate begins the review of an update of the directory
+// target: the one entry for the `u` key on a directory and for
+// `-action update`.
+// Side effects: starts a review in phase reviewAsking, switches to the
+// Files tab.
+func (m *App) previewUpdate(target string) tea.Cmd {
+	m.review = updateReview{phase: reviewAsking, target: target}
+	m.activeTab = TabTree
+	return previewUpdateCmd(m.exec, m.rootGen, target)
+}
+
+// handleUpdatePreview takes the dry run of a review: an error or an
+// empty dry run ends the review with a banner, anything else opens the
+// preview. A dry run nobody waits for any more (the review was
+// cancelled, or belongs to another working copy) is dropped.
+func (m *App) handleUpdatePreview(msg updatePreviewMsg) tea.Cmd {
+	if m.staleRoot(msg.gen) || m.review.phase != reviewAsking || m.review.target != msg.target {
+		return nil
+	}
+	label := m.targetLabel(msg.target)
+	if msg.err != nil {
+		m.review = updateReview{}
+		return m.setResult(actionFailure("Update check", label, msg.err), false)
+	}
+	entries := previewEntries(msg.result)
+	if len(entries) == 0 {
+		m.review = updateReview{}
+		return m.setResult("✓ "+label+" is up to date: nothing newer on the server, no local changes", true)
+	}
+	m.applyDryRun(msg.target, msg.result)
+	m.showReview(updateReview{phase: reviewPreview, target: msg.target, entries: entries})
+	return nil
+}
+
+// showReview puts a review with files to list on screen: the file pane
+// switches to the review's listing in the flat view and takes the
+// focus. The view mode from before is kept in the review — once, so a
+// preview that turns into a result still returns to what the user had.
+// Side effects: replaces m.review, changes the file pane's view mode,
+// tab and focus, rebuilds the file list.
+func (m *App) showReview(next updateReview) {
+	if m.review.listsFiles() {
+		next.viewBefore = m.review.viewBefore
+	} else {
+		next.viewBefore = m.filelist.viewMode
+		m.filelist.viewMode = FileViewFlat
+	}
+	m.review = next
+	m.activeTab = TabTree
+	m.focus = PanelRight
+	m.updateFileList()
+}
+
+// closeReview ends the review and gives the file pane back: the view
+// mode from before, and the directory under the tree cursor.
+func (m *App) closeReview() {
+	if m.review.listsFiles() {
+		m.filelist.viewMode = m.review.viewBefore
+	}
+	m.review = updateReview{}
+	m.updateFileList()
+}
+
+// setReviewFileList fills the file pane from the review instead of
+// from a directory. Side effects: reads file sizes from disk.
+func (m *App) setReviewFileList() {
+	m.sticky = cvs.ReadSticky(filepath.Join(m.exec.WorkDir, m.review.target))
+	dir, files, subDirs := m.review.listing(func(path string) (int64, bool) {
+		info, err := os.Stat(filepath.Join(m.exec.WorkDir, path))
+		if err != nil {
+			return 0, false
+		}
+		return info.Size(), true
+	})
+	m.filelist.SetFiles(dir, files, subDirs)
+}
+
+// runReviewedUpdate is `u` in the preview: the update of the target.
+func (m *App) runReviewedUpdate() tea.Cmd {
+	m.review.phase = reviewRunning
+	return updatePathsCmd(m.exec, []string{m.review.target})
+}
+
+// finishReviewedUpdate takes the outcome of an update that ran from a
+// review and lists it. Files held back by a local copy stay listed as
+// blocked; the re-run after the in-the-way dialog comes through here
+// again and replaces them. An update that changed nothing and did not
+// fail ends the review with a banner instead of an empty list.
+func (m *App) finishReviewedUpdate(msg updateDoneMsg) tea.Cmd {
+	entries := updateEntries(msg.result)
+	if m.review.phase == reviewResult {
+		// The re-run: keep what the first run did.
+		for p, code := range m.review.entries {
+			if _, again := entries[p]; !again && code != "!" {
+				entries[p] = code
+			}
+		}
+	}
+	for _, p := range msg.inTheWay {
+		entries[p] = "!"
+	}
+	label := m.targetLabel(m.review.target)
+	if len(entries) == 0 {
+		m.closeReview()
+		if msg.err != nil {
+			return m.setResult(actionFailure("Update", label, msg.err), false)
+		}
+		return m.setResult("✓ Updated "+label+": nothing changed", true)
+	}
+	m.showReview(updateReview{phase: reviewResult, target: m.review.target, entries: entries, err: msg.err})
+	m.clearProgress()
+	return nil
+}
+
+// finishForceUpdate lists what a force update of a directory replaced.
+// It may come out of a preview (`U` there) or straight from the `U`
+// key; a directory that already matched the server gets a banner.
+func (m *App) finishForceUpdate(target string, o revertOutcome, err error) tea.Cmd {
+	entries := forceEntries(o)
+	label := m.targetLabel(target)
+	if len(entries) == 0 {
+		m.closeReview()
+		if err != nil {
+			return m.setResult(actionFailure("Force update", label, err), false)
+		}
+		return m.setResult("✓ "+label+" already matched the server: nothing replaced", true)
+	}
+	m.showReview(updateReview{
+		phase: reviewResult, target: target, entries: entries, err: err,
+		forced: true, backups: len(o.conflictsReplaced),
+	})
+	m.clearProgress()
+	return nil
+}
+
+// reviewAllows lists the keys that stay free during a review: moving
+// around and looking at things. Everything else that is not an answer
+// to the review is refused — the working copy must not change under an
+// open question.
+var reviewAllows = []*key.Binding{
+	&keys.Up, &keys.Down, &keys.Left, &keys.Right, &keys.Top, &keys.Bottom,
+	&keys.PageUp, &keys.PageDown, &keys.Enter,
+	&keys.Tab, &keys.BackTab, &keys.FocusL, &keys.FocusR, &keys.FocusC, &keys.FocusUp,
+	&keys.Diff, &keys.SideBySide, &keys.ScrollLeft, &keys.ScrollRight,
+	&keys.FileView, &keys.CollapseAll,
+	&keys.Search, &keys.Help, &keys.Quit,
+	&keys.Edit, &keys.EditDiff, &keys.Open, &keys.AltOpen, &keys.Reveal, &keys.CopyPath,
+}
+
+// handleReviewKey is the review's place in the key chain, after dialog
+// and search, before the general keys. It answers the review's own
+// keys (u, U, esc), lets reviewAllows through and refuses the rest.
+// Esc with a diff open is left to the general handler, which closes
+// the diff; the next Esc reaches the review.
+func (m *App) handleReviewKey(msg tea.KeyMsg) (tea.Cmd, bool) {
+	if !m.review.active() {
+		return nil, false
+	}
+	label := m.targetLabel(m.review.target)
+	switch {
+	case key.Matches(msg, keys.Escape):
+		if m.filesLayout == LayoutDiff {
+			return nil, false
+		}
+		switch m.review.phase {
+		case reviewRunning:
+			return m.setResult("The update of "+label+" is running — it cannot be cancelled here", false), true
+		case reviewResult:
+			m.closeReview()
+			return nil, true
+		}
+		m.closeReview()
+		return m.setResult("Update of "+label+" cancelled: nothing changed", true), true
+	case key.Matches(msg, keys.Update):
+		if m.review.phase != reviewPreview {
+			return m.reviewRefusal(), true
+		}
+		return m.runReviewedUpdate(), true
+	case key.Matches(msg, keys.ForceUpdate):
+		if m.review.phase != reviewPreview {
+			return m.reviewRefusal(), true
+		}
+		if !m.review.hasLocalChanges() {
+			return m.setResult("No local changes in "+label+" for the server to overwrite — u updates", false), true
+		}
+		m.dialog.OpenForceUpdate([]string{m.review.target})
+		return nil, true
+	}
+	for _, allowed := range reviewAllows {
+		if key.Matches(msg, *allowed) {
+			return nil, false
+		}
+	}
+	return m.reviewRefusal(), true
+}
+
+// reviewRefusal is the banner for a key the review does not let
+// through; it names the keys that end the current phase.
+func (m *App) reviewRefusal() tea.Cmd {
+	switch m.review.phase {
+	case reviewPreview:
+		return m.setResult("Answer the update first: u update, U server wins, esc cancel", false)
+	case reviewResult:
+		return m.setResult("Close the update result first: esc", false)
+	}
+	return m.setResult("The update is still running", false)
+}
+
+// applyDryRun brings statusMap in line with a dry run of target, so
+// the tree's counts show what the review lists: codes the dry run
+// names are set, and codes it could have named (M, C, U, ?) but no
+// longer does are dropped below target. Statuses a dry run does not
+// report (A, R) and the working revisions (baseRevMap) are left alone.
+// Side effects: mutates statusMap, refreshes tree, favorites and the
+// Marked tab.
+func (m *App) applyDryRun(target string, dry *cvs.UpdateResult) {
+	codes := dryRunCodes(dry)
+	prefix := target + "/"
+	whole := target == "." || target == ""
+	for path, code := range m.statusMap {
+		if !whole && !strings.HasPrefix(path, prefix) {
+			continue
+		}
+		if _, named := codes[path]; named {
+			continue
+		}
+		switch code {
+		case "M", "C", "U", "?":
+			delete(m.statusMap, path)
+		}
+	}
+	for path, code := range codes {
+		m.statusMap[path] = code
+	}
+	m.tree.RefreshStatus(m.statusMap, m.staleDirs)
+	m.favorites.UpdateCounts(m.statusMap)
+	m.markedTab.Refresh(m.filelist.marked, m.resolveFileStatus)
+}
+
+// dryRunCodes maps every file a dry run names to its status code. The
+// one translation from a dry run to statusMap entries.
+func dryRunCodes(dry *cvs.UpdateResult) map[string]string {
+	codes := make(map[string]string)
+	if dry == nil {
+		return codes
+	}
+	for _, f := range dry.Modified {
+		codes[f.Path] = "M"
+	}
+	for _, f := range dry.Conflicts {
+		codes[f.Path] = "C"
+	}
+	for _, f := range dry.Untracked {
+		codes[f.Path] = "?"
+	}
+	for _, f := range dry.Updated {
+		codes[f.Path] = "U"
+	}
+	return codes
+}

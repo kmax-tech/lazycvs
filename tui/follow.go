@@ -64,7 +64,7 @@ func rerootTarget(path string) (root, rel string, ok bool) {
 
 // followIdle reports whether a followed path may move the selection now.
 func (m *App) followIdle() bool {
-	return m.followReady && !m.dialog.Active() && !m.search.active && m.activeTab == TabTree
+	return m.followReady && !m.dialog.Active() && !m.search.active && m.activeTab == TabTree && !m.review.active()
 }
 
 // queueFollow records the latest followed path: in pendingFollow (what

@@ -182,14 +182,14 @@ func TestRevertOneDirectoryReplacesConflictedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("revertOne(sub): %v", err)
 	}
-	wantReport := "Fetched from the server (2):\n" +
-		"  U sub/modified.txt\n" +
-		"  U sub/newdir/n.txt\n" +
-		"\n" +
-		"Conflict replaced, copy in .lazycvs-backup (1):\n" +
-		"  C sub/conflict.txt"
-	if got := forceUpdateReportText(outcome); got != wantReport {
-		t.Errorf("report =\n%s\nwant\n%s", got, wantReport)
+	if !outcome.directory {
+		t.Error("outcome.directory = false for a directory revert")
+	}
+	if got := strings.Join(outcome.fetched, " "); got != "sub/modified.txt sub/newdir/n.txt" {
+		t.Errorf("outcome.fetched = %q, want modified.txt and newdir/n.txt", got)
+	}
+	if got := strings.Join(outcome.conflictsReplaced, " "); got != "sub/conflict.txt" {
+		t.Errorf("outcome.conflictsReplaced = %q, want conflict.txt", got)
 	}
 
 	for path, want := range map[string]string{

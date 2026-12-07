@@ -82,7 +82,7 @@ func revertPathsCmd(exec *cvs.CVSExecutor, paths []string, statuses map[string]s
 }
 
 // revertOutcome is what a force update of a directory did to the files
-// below it, for the notice shown afterwards. A single file leaves it
+// below it, for the review shown afterwards (finishForceUpdate). A single file leaves it
 // empty: the user named that file, there is nothing to list.
 type revertOutcome struct {
 	// directory is set once a directory was reverted, so "nothing
@@ -106,14 +106,13 @@ func (o revertOutcome) merged(other revertOutcome) revertOutcome {
 	}
 }
 
-// forceUpdateReportText renders a revertOutcome for the notice after a
-// force update of a directory. Empty when no file was replaced.
-// Headings stay under 50 characters (see updatePreviewText).
-func forceUpdateReportText(o revertOutcome) string {
-	var b strings.Builder
-	writeEntryBlock(&b, "Fetched from the server", "U", o.fetched)
-	writeEntryBlock(&b, "Conflict replaced, copy in .lazycvs-backup", "C", o.conflictsReplaced)
-	return strings.TrimRight(b.String(), "\n")
+// entryPaths returns the paths of entries, in order.
+func entryPaths(entries []cvs.FileEntry) []string {
+	paths := make([]string, len(entries))
+	for i, e := range entries {
+		paths[i] = e.Path
+	}
+	return paths
 }
 
 func (m *App) openCommitDialog() tea.Cmd {
@@ -234,7 +233,7 @@ func (m *App) markedBulkAction(action string, paths []string) tea.Cmd {
 		}
 		return revertPathsCmd(exec, paths, statuses)
 	case "update":
-		return updatePathsCmd(exec, paths, false)
+		return updatePathsCmd(exec, paths)
 	}
 	return nil
 }
@@ -830,19 +829,18 @@ func (m *App) markedBulkIgnore(paths []string) tea.Cmd {
 // reported; the handler in App.Update shows a banner, dispatches the
 // follow-up status refresh, and (if needed) opens DialogInTheWay.
 func (m *App) doUpdatePaths(paths []string) tea.Cmd {
-	return updatePathsCmd(m.exec, paths, false)
+	return updatePathsCmd(m.exec, paths)
 }
 
 // updatePathsCmd runs `cvs update -d -P` on paths and returns an
 // updateDoneMsg with the error, the in-the-way paths and the parsed
-// output; report is passed through (see updateDoneMsg). Every update
-// the TUI runs goes through here. -d adds directories the server has
+// output. Every update the TUI runs goes through here. -d adds directories the server has
 // and the working copy lacks, -P prunes the ones the update leaves
 // empty: the same pair the dry run uses, so the preview and the update
 // agree.
-func updatePathsCmd(exec *cvs.CVSExecutor, paths []string, report bool) tea.Cmd {
+func updatePathsCmd(exec *cvs.CVSExecutor, paths []string) tea.Cmd {
 	return func() tea.Msg {
-		msg := updateDoneMsg{paths: paths, report: report}
+		msg := updateDoneMsg{paths: paths}
 		if err := validatePaths(exec, paths...); err != nil {
 			msg.err = err
 			return msg
@@ -867,10 +865,10 @@ func updatePathsCmd(exec *cvs.CVSExecutor, paths []string, report bool) tea.Cmd 
 // line names. It used to take the tree's directory even with the cursor
 // on a file, so u pulled a whole directory while announcing one file.
 //
-// A file is updated at once. A directory goes through the preview
-// first (previewUpdate): an update of a directory can touch any number
-// of files, so the user sees the list and confirms, exactly as after
-// `-action update`. With nothing selected, falls back to a silent
+// A file is updated at once. A directory goes through the update
+// review first (previewUpdate): an update of a directory can touch any
+// number of files, so the user sees them and confirms, exactly as
+// after `-action update`. With nothing selected, falls back to a silent
 // status refresh (no banner).
 func (m *App) doUpdateSelected() tea.Cmd {
 	target := m.selectedTarget()
@@ -882,7 +880,7 @@ func (m *App) doUpdateSelected() tea.Cmd {
 		return m.previewUpdate(target)
 	}
 	m.setProgress(fmt.Sprintf("⟳ Updating %s…", target))
-	return updatePathsCmd(m.exec, []string{target}, false)
+	return updatePathsCmd(m.exec, []string{target})
 }
 
 func (m *App) addFile(path string) tea.Cmd {

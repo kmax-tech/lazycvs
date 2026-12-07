@@ -82,6 +82,12 @@ func (m *App) switchWorkDir(abs string) tea.Cmd {
 	tree.SetHideIgnored(m.filelist.hideIgnored)
 	m.tree = tree
 
+	// A review belongs to the working copy it was asked in.
+	if m.review.listsFiles() {
+		m.filelist.viewMode = m.review.viewBefore
+	}
+	m.review = updateReview{}
+
 	list := NewFileListModel()
 	list.marked = marks
 	list.hideIgnored = m.filelist.hideIgnored

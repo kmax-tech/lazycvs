@@ -37,73 +37,8 @@ func TestWithStartActionDefaultsToWorkingCopy(t *testing.T) {
 	}
 }
 
-func TestUpdatePreviewText(t *testing.T) {
-	dry := cvs.ParseUpdate("U sub/new.txt\nP sub/patched.txt\nM mine.txt\nC both.txt\n? stray.log\n", "", "")
-	want := "Newer on the server, fetched (2):\n" +
-		"  U sub/new.txt\n" +
-		"  U sub/patched.txt\n" +
-		"\n" +
-		"Changed locally, kept and merged (1):\n" +
-		"  M mine.txt\n" +
-		"\n" +
-		"Conflict, local and server collide (1):\n" +
-		"  C both.txt"
-	if got := updatePreviewText(dry); got != want {
-		t.Errorf("updatePreviewText =\n%s\nwant\n%s", got, want)
-	}
-	if got := localChangeCount(dry); got != 2 {
-		t.Errorf("localChangeCount = %d, want 2 (M and C)", got)
-	}
-	if updateTouchesNothing(dry) {
-		t.Error("updateTouchesNothing = true for a dry run with U, M and C")
-	}
-	// Unknown files alone are nothing an update touches.
-	if !updateTouchesNothing(cvs.ParseUpdate("? stray.log\n", "", "")) {
-		t.Error("updateTouchesNothing = false for a dry run with only an unknown file")
-	}
-	if got := updateReportText(cvs.ParseUpdate("", "", "")); got != "" {
-		t.Errorf("updateReportText of an update that changed nothing = %q, want empty", got)
-	}
-}
-
-func previewDialog(localChanges int) DialogModel {
-	d := NewDialogModel()
-	d.width, d.height = 100, 40
-	d.OpenUpdatePreview("sub", "sub", "  U sub/new.txt", localChanges)
-	return d
-}
-
-func TestUpdatePreviewDialogKeys(t *testing.T) {
-	// y: closes and confirms the update for the target.
-	d, cmd := previewDialog(0).Update(runeKey("y"))
-	if d.Active() || cmd == nil {
-		t.Fatalf("y: dialog active = %v, cmd nil = %v; want closed with a command", d.Active(), cmd == nil)
-	}
-	if msg, ok := cmd().(updateConfirmedMsg); !ok || msg.target != "sub" {
-		t.Errorf("y sent %#v, want updateConfirmedMsg{target: \"sub\"}", cmd())
-	}
-
-	// r without local changes: not offered, nothing happens.
-	d, _ = previewDialog(0).Update(runeKey("r"))
-	if d.kind != DialogUpdatePreview {
-		t.Errorf("r with no local changes switched the dialog to kind %d", d.kind)
-	}
-
-	// r with local changes: the force-update confirmation for the target.
-	d, _ = previewDialog(2).Update(runeKey("r"))
-	if d.kind != DialogForceUpdate || len(d.files) != 1 || d.files[0] != "sub" {
-		t.Errorf("r with local changes: kind %d files %v, want DialogForceUpdate for [sub]", d.kind, d.files)
-	}
-
-	// n: closes, no command.
-	d, cmd = previewDialog(2).Update(runeKey("n"))
-	if d.Active() || cmd != nil {
-		t.Errorf("n: dialog active = %v, cmd nil = %v; want closed without a command", d.Active(), cmd == nil)
-	}
-}
-
 // TestUpdatePreviewAndUpdateAgainstRealCVS runs the two commands of the
-// `-action update` flow against a real local repository: the dry run
+// update review against a real local repository: the dry run
 // must list the server's new revision and the local edit without
 // changing the working copy, the update must fetch and report it, and a
 // dry run against a repository that is gone must be an error.
@@ -134,23 +69,19 @@ func TestUpdatePreviewAndUpdateAgainstRealCVS(t *testing.T) {
 	if preview.gen != 7 || preview.target != "sub" {
 		t.Errorf("preview carries gen %d target %q, want 7 and sub", preview.gen, preview.target)
 	}
-	want := "Newer on the server, fetched (1):\n  U sub/server.txt\n\n" +
-		"Changed locally, kept and merged (1):\n  M sub/mine.txt"
-	if got := updatePreviewText(preview.result); got != want {
-		t.Errorf("preview text =\n%s\nwant\n%s", got, want)
+	if got := previewEntries(preview.result); len(got) != 2 || got["sub/server.txt"] != "U" || got["sub/mine.txt"] != "M" {
+		t.Errorf("preview entries = %v, want server.txt U and mine.txt M", got)
 	}
 	if got, _ := os.ReadFile(filepath.Join(wc, "sub", "server.txt")); string(got) != "s1\n" {
 		t.Errorf("the dry run changed server.txt to %q", got)
 	}
 
-	done := updatePathsCmd(ex, []string{"sub"}, true)().(updateDoneMsg)
-	if done.err != nil || !done.report {
-		t.Fatalf("update: err %v report %v", done.err, done.report)
+	done := updatePathsCmd(ex, []string{"sub"})().(updateDoneMsg)
+	if done.err != nil {
+		t.Fatalf("update: %v", done.err)
 	}
-	wantReport := "Fetched from the server (1):\n  U sub/server.txt\n\n" +
-		"Changed locally, kept (1):\n  M sub/mine.txt"
-	if got := updateReportText(done.result); got != wantReport {
-		t.Errorf("report text =\n%s\nwant\n%s", got, wantReport)
+	if got := updateEntries(done.result); len(got) != 2 || got["sub/server.txt"] != "U" || got["sub/mine.txt"] != "M" {
+		t.Errorf("update entries = %v, want server.txt U and mine.txt M", got)
 	}
 	if got, _ := os.ReadFile(filepath.Join(wc, "sub", "server.txt")); string(got) != "s1\ns2\n" {
 		t.Errorf("after the update server.txt = %q, want the server's content", got)

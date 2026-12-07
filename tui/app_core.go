@@ -165,15 +165,13 @@ type notificationExpiredMsg struct{}
 // that blocked the server's version from being pulled down. The
 // handler opens DialogInTheWay so the user can resolve them.
 //
-// result is the parsed output of the update; report asks the handler to
-// list it in a notice (set by the update-preview flow, where the user
-// asked to see what changes).
+// result is the parsed output of the update; an update that ran from a
+// review is listed from it (finishReviewedUpdate).
 type updateDoneMsg struct {
 	paths    []string
 	err      error
 	inTheWay []string
 	result   *cvs.UpdateResult
-	report   bool
 }
 
 // actionDoneMsg is sent by async actions (add, revert) that previously ran a
@@ -189,7 +187,7 @@ type updateDoneMsg struct {
 // commit and must leave the worklist in place.
 //
 // reverted is what a force update did below a directory; the handler
-// lists it in a notice (empty for every other action).
+// lists it in the update review (empty for every other action).
 type actionDoneMsg struct {
 	paths     []string
 	err       error
@@ -358,6 +356,29 @@ func (m *App) setResult(msg string, ok bool) tea.Cmd {
 	return notifyAfter(notifyDuration)
 }
 
+// refreshStatusForTargets refreshes the status after an action on
+// paths that may be directories: a directory gets the recursive scan
+// of its subtree (an update or force update reaches every file below
+// it), a file the scan of its parent directory. refreshStatusForPaths
+// alone would rescan only the directory's parent, one level, and leave
+// the counts below it as they were before the action.
+func (m *App) refreshStatusForTargets(paths []string) tea.Cmd {
+	var files []string
+	var cmds []tea.Cmd
+	for _, p := range paths {
+		if info, err := os.Stat(filepath.Join(m.exec.WorkDir, p)); err == nil && info.IsDir() {
+			m.statusEpoch++
+			cmds = append(cmds, backgroundDirScan(m.exec, m.statusEpoch, m.rootGen, p))
+			continue
+		}
+		files = append(files, p)
+	}
+	if len(files) > 0 {
+		cmds = append(cmds, m.refreshStatusForPaths(files))
+	}
+	return tea.Batch(cmds...)
+}
+
 // refreshStatusForPaths dispatches loadDirStatus for each unique parent
 // directory of the given paths. Much faster than a full DryRunUpdate when
 // only a few directories are affected.
@@ -398,6 +419,8 @@ type App struct {
 	history   HistoryModel
 	search    SearchModel
 	dialog    DialogModel
+	// review is the update review in progress, if any (updatereview.go).
+	review updateReview
 
 	exec   *cvs.CVSExecutor
 	cmdLog *cvs.CommandLog
@@ -693,22 +716,10 @@ func (m *App) refreshHistoryWorkingState() {
 // stale directories, since per-dir `cvs status -l` doesn't report
 // them.
 func (m *App) rebuildStatusMap(result *cvs.UpdateResult) {
-	m.statusMap = make(map[string]string)
+	m.statusMap = dryRunCodes(result)
 	m.staleDirs = make(map[string]bool)
 	if result == nil {
 		return
-	}
-	for _, f := range result.Modified {
-		m.statusMap[f.Path] = "M"
-	}
-	for _, f := range result.Conflicts {
-		m.statusMap[f.Path] = "C"
-	}
-	for _, f := range result.Untracked {
-		m.statusMap[f.Path] = "?"
-	}
-	for _, f := range result.Updated {
-		m.statusMap[f.Path] = "U"
 	}
 	for _, dir := range result.StaleDirs {
 		m.staleDirs[dir] = true
@@ -853,12 +864,16 @@ func (m *App) revealPath(target string) tea.Cmd {
 }
 
 // handleKey runs the key priority chain: commit input →
-// overlays (dialog/search) → global keys → focused-panel delegate.
+// overlays (dialog/search) → update review → global keys →
+// focused-panel delegate.
 func (m *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	if cmd, handled := m.handleCommitInput(msg); handled {
 		return cmd
 	}
 	if cmd, handled := m.handleKeyPriority(msg); handled {
+		return cmd
+	}
+	if cmd, handled := m.handleReviewKey(msg); handled {
 		return cmd
 	}
 	if cmd, handled := m.handleGlobalKey(msg); handled {
@@ -1192,8 +1207,13 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// per-path History cache so the next view re-fetches.
 		if msg.err != nil {
 			notifyCmd := m.setResult(actionFailure("Action", pathsLabel(msg.paths), msg.err), false)
+			if msg.reverted.directory {
+				// A force update that failed part-way still replaced
+				// files; the review lists them next to the error.
+				notifyCmd = tea.Batch(notifyCmd, m.finishForceUpdate(msg.paths[0], msg.reverted, msg.err))
+			}
 			invalidateCmd := m.invalidateHistoryCache(msg.paths)
-			return m, tea.Batch(notifyCmd, m.refreshStatusForPaths(msg.paths), invalidateCmd)
+			return m, tea.Batch(notifyCmd, m.refreshStatusForTargets(msg.paths), invalidateCmd)
 		}
 		m.clearProgress()
 		if !msg.keepMarks {
@@ -1202,19 +1222,14 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.markedTab.Refresh(m.filelist.marked, m.resolveFileStatus)
 		}
-		// A force update of a directory says what it replaced, as the
-		// update does after its preview.
+		// A force update of a directory lists what it replaced, in the
+		// same review an update ends in.
 		var notifyCmd tea.Cmd
 		if msg.reverted.directory {
-			label := m.targetLabel(msg.paths[0])
-			if text := forceUpdateReportText(msg.reverted); text != "" {
-				m.dialog.OpenNotice("Force update of "+label, text)
-			} else {
-				notifyCmd = m.setResult("✓ "+label+" already matched the server: nothing replaced", true)
-			}
+			notifyCmd = m.finishForceUpdate(msg.paths[0], msg.reverted, nil)
 		}
 		invalidateCmd := m.invalidateHistoryCache(msg.paths)
-		return m, tea.Batch(notifyCmd, m.refreshStatusForPaths(msg.paths), invalidateCmd)
+		return m, tea.Batch(notifyCmd, m.refreshStatusForTargets(msg.paths), invalidateCmd)
 
 	case commitDoneMsg:
 		var notifyCmd tea.Cmd
@@ -1378,8 +1393,14 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, doRemove(m.exec, msg.paths, msg.statuses)
 
 	case updateDoneMsg:
+		reviewed := m.review.active() && len(msg.paths) == 1 && msg.paths[0] == m.review.target
 		var notifyCmd tea.Cmd
 		switch {
+		case reviewed && len(msg.inTheWay) > 0:
+			m.dialog.OpenInTheWay(msg.inTheWay)
+			notifyCmd = m.finishReviewedUpdate(msg)
+		case reviewed:
+			notifyCmd = m.finishReviewedUpdate(msg)
 		case msg.err != nil:
 			notifyCmd = m.setResult(actionFailure("Update", pathsLabel(msg.paths), msg.err), false)
 		case len(msg.inTheWay) > 0:
@@ -1407,13 +1428,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			invalidateCmd = m.invalidateHistoryCache(msg.paths)
 		}
-		// The in-the-way dialog comes first; its re-run does not report.
-		if msg.report && msg.err == nil && len(msg.inTheWay) == 0 && msg.result != nil {
-			if text := updateReportText(msg.result); text != "" {
-				m.dialog.OpenNotice("Update of "+m.targetLabel(msg.paths[0]), text)
-			}
-		}
-		return m, tea.Batch(notifyCmd, m.refreshStatusForPaths(msg.paths), invalidateCmd)
+		return m, tea.Batch(notifyCmd, m.refreshStatusForTargets(msg.paths), invalidateCmd)
 
 	case inTheWayResolveMsg:
 		return m, m.handleInTheWayResolve(msg)
@@ -1428,22 +1443,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case updatePreviewMsg:
-		if m.staleRoot(msg.gen) {
-			return m, nil
-		}
-		if msg.err != nil {
-			return m, m.setResult(actionFailure("Update check", m.targetLabel(msg.target), msg.err), false)
-		}
-		if updateTouchesNothing(msg.result) {
-			return m, m.setResult("✓ "+m.targetLabel(msg.target)+" is up to date: nothing newer on the server, no local changes", true)
-		}
-		m.clearProgress()
-		m.dialog.OpenUpdatePreview(msg.target, m.targetLabel(msg.target), updatePreviewText(msg.result), localChangeCount(msg.result))
-		return m, nil
-
-	case updateConfirmedMsg:
-		m.setProgress("⟳ Updating " + m.targetLabel(msg.target) + "…")
-		return m, updatePathsCmd(m.exec, []string{msg.target}, true)
+		return m, m.handleUpdatePreview(msg)
 
 	case removeDoneMsg:
 		if msg.err != nil {
@@ -1551,6 +1551,10 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleConflictResolve(msg)
 
 	case forceUpdateMsg:
+		if m.review.phase == reviewPreview && len(msg.paths) == 1 && msg.paths[0] == m.review.target {
+			// `U` in the preview, confirmed: the review waits for it.
+			m.review.phase = reviewRunning
+		}
 		for _, p := range msg.paths {
 			delete(m.filelist.marked, p)
 		}

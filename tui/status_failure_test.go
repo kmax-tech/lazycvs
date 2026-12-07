@@ -202,13 +202,7 @@ func startupScanWithGoneDir(t *testing.T, access string) {
 //     directory without an answer travels as unanswered.
 //
 // A server that only adds a line of its own before working is no error.
-//
-// realServer is the real cvs server; cutAt pipes its answer through awk,
-// which replaces the first line containing $CUT_AT and everything after
-// it with the error a server sends when it gives up.
 func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
-	const realServer = `"$REAL_CVS" "$@"`
-	const cutAt = realServer + ` | awk -v pat="$CUT_AT" '{ if (index($0, pat)) { print "E Fatal server error: disk full"; print "error  "; fflush(); exit } print; fflush() }'`
 	for _, c := range []struct {
 		name           string
 		server         string // body of the script standing in for `cvs server`
@@ -250,30 +244,7 @@ func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
 			wantConsole: "unrecognized response `Welcome to the server'"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			cvsBin, _, root, run, write := cvsSandbox(t, ":fork:")
-			run(root, "init")
-			imp := filepath.Join(root, "imp")
-			for _, d := range []string{"a", "b", "c"} {
-				if err := os.MkdirAll(filepath.Join(imp, d), 0755); err != nil {
-					t.Fatal(err)
-				}
-				write(filepath.Join(imp, d, "f.txt"), "one\n")
-			}
-			run(imp, "import", "-m", "init", "mod", "vendor", "start")
-			run(root, "checkout", "-d", "wc", "mod")
-			wc := filepath.Join(root, "wc")
-			for _, d := range []string{"a", "b", "c"} {
-				write(filepath.Join(wc, d, "f.txt"), "changed\n")
-			}
-			write(filepath.Join(wc, "a", "new.txt"), "new\n")
-
-			server := filepath.Join(root, "server.sh")
-			if err := os.WriteFile(server, []byte("#!/bin/sh\n"+c.server+"\n"), 0755); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("REAL_CVS", cvsBin)
-			t.Setenv("CUT_AT", c.cutAt)
-			t.Setenv("CVS_SERVER", server)
+			cvsBin, wc := scriptedServerSandbox(t, c.server, c.cutAt)
 
 			app := realCvsApp(wc, cvsBin)
 			// A failure prints every cvs call with its exit status and
@@ -351,6 +322,125 @@ func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
 				if got, want := answered[d+"/f.txt"], d != c.wantUnanswered; got != want {
 					t.Errorf("cvs status answered for %s/f.txt = %v, want %v", d, got, want)
 				}
+			}
+		})
+	}
+}
+
+// Scripts standing in for `cvs server` (see scriptedServerSandbox).
+// realServer is the real cvs server; cutAt pipes its answer through awk,
+// which replaces the first line containing $CUT_AT and everything after
+// it with the error a server sends when it gives up.
+const (
+	realServer = `"$REAL_CVS" "$@"`
+	cutAt      = realServer + ` | awk -v pat="$CUT_AT" '{ if (index($0, pat)) { print "E Fatal server error: disk full"; print "error  "; fflush(); exit } print; fflush() }'`
+)
+
+// scriptedServerSandbox is a checkout reached through :fork: with the
+// directories a, b and c, in each a file f.txt changed locally ("one"
+// on the server, "changed" here), and a/new.txt, which cvs does not
+// know. From its return on, every cvs call of the test talks to a
+// script with the body server instead of the cvs server (CVS_SERVER),
+// with $CUT_AT set to cut. Returns the cvs binary and the working copy.
+func scriptedServerSandbox(t *testing.T, server, cut string) (cvsBin, wc string) {
+	t.Helper()
+	cvsBin, _, root, run, write := cvsSandbox(t, ":fork:")
+	run(root, "init")
+	imp := filepath.Join(root, "imp")
+	for _, d := range []string{"a", "b", "c"} {
+		if err := os.MkdirAll(filepath.Join(imp, d), 0755); err != nil {
+			t.Fatal(err)
+		}
+		write(filepath.Join(imp, d, "f.txt"), "one\n")
+	}
+	run(imp, "import", "-m", "init", "mod", "vendor", "start")
+	run(root, "checkout", "-d", "wc", "mod")
+	wc = filepath.Join(root, "wc")
+	for _, d := range []string{"a", "b", "c"} {
+		write(filepath.Join(wc, d, "f.txt"), "changed\n")
+	}
+	write(filepath.Join(wc, "a", "new.txt"), "new\n")
+
+	script := filepath.Join(root, "server.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"+server+"\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_CVS", cvsBin)
+	t.Setenv("CUT_AT", cut)
+	t.Setenv("CVS_SERVER", script)
+	return cvsBin, wc
+}
+
+// A force update overwrites local changes, so a server that gives up
+// part-way must not read as done: the error names what the server said,
+// and the outcome the files replaced until then. cvs exits 1 for this as
+// it does for a force update that leaves a conflicted file.
+//
+// What the user is shown: the review with the replaced files and the
+// error, or, when nothing was replaced, a failure banner alone.
+func TestForceUpdateAgainstAServerThatGivesUp(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		cutAt       string
+		wantErr     string
+		wantFetched string // files the outcome reports as replaced
+		wantServer  string // directories whose f.txt has the server's content afterwards
+	}{
+		// The server sends "E cvs update: Updating b" before b's file.
+		{name: "between two directories", cutAt: "Updating b",
+			wantErr:     "stopped after a partial answer: Fatal server error: disk full",
+			wantFetched: "a/f.txt", wantServer: "a"},
+		// "MT text U " opens a file's line, "MT fname b/f.txt" names it.
+		// Unlike in a dry run, the server brackets the pieces of the
+		// line ("MT +updated" … "MT -updated") and cvs prints nothing
+		// of a line that is not closed: stdout ends after a/f.txt.
+		{name: "between the pieces of a file's line", cutAt: "MT fname b/f.txt",
+			wantErr:     "stopped after a partial answer: Fatal server error: disk full",
+			wantFetched: "a/f.txt", wantServer: "a"},
+		{name: "before the first file", cutAt: "Updating a",
+			wantErr: "Fatal server error: disk full"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cvsBin, wc := scriptedServerSandbox(t, cutAt, c.cutAt)
+			ex := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(50))
+
+			outcome, err := revertOne(ex, wc, ".", "")
+			if err == nil {
+				t.Fatalf("force update returned no error, outcome %+v", outcome)
+			}
+			if !strings.Contains(err.Error(), c.wantErr) {
+				t.Errorf("error = %q, want it to contain %q", err, c.wantErr)
+			}
+			if got := strings.Join(outcome.fetched, " "); got != c.wantFetched {
+				t.Errorf("outcome.fetched = %q, want %q", got, c.wantFetched)
+			}
+			for _, d := range []string{"a", "b", "c"} {
+				content, readErr := os.ReadFile(filepath.Join(wc, d, "f.txt"))
+				if readErr != nil {
+					t.Fatal(readErr)
+				}
+				want := "changed\n"
+				if strings.Contains(c.wantServer, d) {
+					want = "one\n"
+				}
+				if string(content) != want {
+					t.Errorf("%s/f.txt = %q, want %q", d, content, want)
+				}
+			}
+
+			model, _ := realCvsApp(wc, cvsBin).Update(actionDoneMsg{paths: []string{"."}, reverted: outcome, err: err})
+			after := model.(App)
+			if c.wantFetched == "" {
+				if banner := after.notification; !strings.Contains(banner, "✗") || !strings.Contains(banner, c.wantErr) {
+					t.Errorf("banner = %q, want a failure naming %q", banner, c.wantErr)
+				}
+				return
+			}
+			if after.review.err == nil || !strings.Contains(after.review.err.Error(), c.wantErr) {
+				t.Errorf("review error = %v, want it to contain %q", after.review.err, c.wantErr)
+			}
+			if _, listed := after.review.entries[c.wantFetched]; !listed || len(after.review.entries) != 1 {
+				t.Errorf("review lists %v, want %s alone", after.review.entries, c.wantFetched)
 			}
 		})
 	}

@@ -152,7 +152,7 @@ func dashPathArgs(workDir string, args []string) []string {
 // ErrRetired. stdout, when non-nil, receives the raw stdout bytes and the
 // result's text fields hold only stderr plus a size note (see
 // RunReadOnlyStdout); nil merges both streams into the result — except
-// for a dry-run update, whose streams the result holds apart
+// for a dry-run or force update, whose streams the result holds apart
 // (splitStreams).
 func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout time.Duration, args ...string) (*CommandResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -182,7 +182,7 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 	// serializes writes from cvs at the syscall boundary so the
 	// captured byte order matches cvs's actual write order.
 	//
-	// Side effect (not for a dry-run update, see below):
+	// Side effect (not for a dry-run or force update, see below):
 	// result.Stdout and result.Stderr end up identical
 	// (both = combined output). Callers that used stderr for warning
 	// regexes (move-away, stale dirs) keep working because those
@@ -194,8 +194,9 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 	if stdout != nil {
 		cmd.Stdout = stdout
 	}
-	// A dry-run update is read stream by stream (see splitStreams).
-	split := stdout == nil && isDryRunUpdate(args)
+	// A dry-run or force update is read stream by stream (see
+	// splitStreams).
+	split := stdout == nil && isLenientUpdate(args)
 	var streams *splitStreams
 	if split {
 		streams = &splitStreams{}
@@ -272,12 +273,13 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 // splitStreams collects a command's stdout and stderr each on its own,
 // and both together in the order their pieces arrived here.
 //
-// Why a dry-run update is read this way: its file lines ("M a.txt") are
-// on stdout and a server's error is on stderr. A server that gives up
+// Why a dry-run or force update (isLenientUpdate) is read this way: its
+// file lines ("M a.txt") are on stdout and a server's error is on
+// stderr. A server that gives up
 // in the middle of a file line leaves stdout ending without a newline
 // ("M " or "M a.txt"); merged into one stream that reads as the file
-// "M Fatal server error: disk full" (issue 072). Nothing that reads a
-// dry run needs the two streams in one order.
+// "M Fatal server error: disk full" (issue 072). Nothing that reads
+// these updates needs the two streams in one order.
 //
 // arrived is for the Console panel only. Its order is the order the
 // two pipes were read in, which can differ from the order cvs wrote in
@@ -303,9 +305,14 @@ func (w streamWriter) Write(p []byte) (int, error) {
 	return w.streams.arrived.Write(p)
 }
 
-// isDryRunUpdate reports whether args are a `cvs -n … update`.
-func isDryRunUpdate(args []string) bool {
-	return subcommand(args) == "update" && hasFlag(args, "-n")
+// isLenientUpdate reports whether args are an update whose exit 1 the
+// executor counts as success (isInformationalExit): a dry run
+// (`cvs -n … update`) or a force update (`cvs update -C`). Exit 1 is
+// ordinary for both — a dry run that skips a directory, a force update
+// that leaves a conflicted file — so the exit status cannot tell a
+// server that gave up from a run that did its work.
+func isLenientUpdate(args []string) bool {
+	return subcommand(args) == "update" && isInformationalExit(args)
 }
 
 // Failure is the one answer to "did this cvs run fail?" for a finished
@@ -318,9 +325,10 @@ func isDryRunUpdate(args []string) bool {
 //     for diff, status, log, -n update and update -C the executor counts
 //     exit 1 as success (isInformationalExit);
 //   - "cvs <command> failed: <the end of the output>", when a status or
-//     dry-run update ended with exit 1 and its output does not end with
-//     cvs reporting on its work, or is empty; and, at any exit status,
-//     when a dry run's stdout ends inside a line (see unexplainedExit);
+//     dry-run or force update ended with exit 1 and its output does not
+//     end with cvs reporting on its work, or is empty; and, at any exit
+//     status, when such an update's stdout ends inside a line (see
+//     unexplainedExit);
 //   - "cvs <command> exited <n>", for every other exit status the
 //     executor does not count as success;
 //   - nil otherwise.
@@ -343,10 +351,11 @@ func Failure(r *CommandResult, err error) error {
 	return nil
 }
 
-// unexplainedExit reports a status or dry-run update whose output does
-// not end with cvs reporting on its work. These are the two commands
-// whose missing lines read as "nothing has changed", and whose exit 1
-// the executor counts as success (isInformationalExit).
+// unexplainedExit reports a status, dry-run update or force update
+// whose output does not end with cvs reporting on its work. Their exit 1
+// the executor counts as success (isInformationalExit); the missing
+// lines of the first two read as "nothing has changed", and a force
+// update cut short reads as done while files are still as they were.
 //
 // It catches what a server says in its own words when it gives up, for
 // which no fixed wording exists. The server's error ends its answer, so
@@ -364,12 +373,14 @@ func Failure(r *CommandResult, err error) error {
 // What is read:
 //   - status: the merged output (Combined); its last lines must be of
 //     statusLineRe.
-//   - dry-run update: only a split result (CommandResult.Split, which
-//     the executor makes of every dry run) is judged. The last lines of
+//   - dry-run and force update (isLenientUpdate): only a split result
+//     (CommandResult.Split, which the executor makes of every such
+//     run) is judged. The last lines of
 //     stderr must be of updateStderrRe, and stdout must end with a
-//     newline — a server that gives up in the middle of a file line
-//     leaves it ending in "M " or "M a.txt". That check does not wait
-//     for exit 1.
+//     newline — in a dry run, a server that gives up in the middle
+//     of a file line leaves it ending in "M " or "M a.txt" (a force
+//     update prints no line it has not received whole). That check
+//     does not wait for exit 1.
 //
 // said is the unknown end on one line — its last three lines, after a
 // "…" when there were more — or "exit 1 without any output". When cvs
@@ -390,7 +401,7 @@ func unexplainedExit(r *CommandResult) (said string, unexplained bool) {
 		if judged == "" {
 			judged = r.Stdout
 		}
-	case isDryRunUpdate(r.Args) && r.Split:
+	case isLenientUpdate(r.Args) && r.Split:
 		workLine = updateStderrRe
 		judged = r.Stderr
 		reportedBefore = strings.TrimSpace(r.Stdout) != ""

@@ -454,12 +454,21 @@ func revertFile(exec *cvs.CVSExecutor, abs, path, status string) error {
 // <file>.lazycvs-backup here, before they are removed and fetched anew.
 //
 // Returns what it replaced, and an error when cvs aborted (server
-// unreachable, no login) or a conflicted file could not be fetched; the
-// first such error wins and the remaining files are still tried.
+// unreachable, no login), when the server gave up part-way (the outcome
+// then holds the files fetched until then), or when a conflicted file
+// could not be fetched. A failure of the first `cvs update -C` ends
+// the revert there; of the errors after it the first wins and the
+// remaining files are still tried.
 func revertDir(exec *cvs.CVSExecutor, workDir, path string) (revertOutcome, error) {
 	outcome := revertOutcome{directory: true}
 	r, err := exec.Run("update", "-C", "-d", "-P", path)
 	if err := cvs.Failure(r, err); err != nil {
+		// cvs may have stopped part-way (a server that gave up): the
+		// files it had fetched by then are replaced all the same, and
+		// the outcome names them next to the error.
+		if r != nil {
+			outcome.fetched = entryPaths(cvs.ParseUpdate(r.Stdout, "", "").Updated)
+		}
 		return outcome, err
 	}
 	answered := cvs.ParseUpdate(r.Stdout, "", "")

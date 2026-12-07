@@ -303,9 +303,12 @@ func subcommand(args []string) string {
 }
 
 // DryRunUpdate runs cvs update in dry-run mode and parses the result.
+// A run that failed (see Failure — an unreachable server among them)
+// returns the error and no result: its empty output is not "nothing
+// has changed".
 func (e *CVSExecutor) DryRunUpdate() (*UpdateResult, error) {
 	result, err := e.RunReadOnly("-n", "-q", "update", "-d", "-P")
-	if err != nil && result == nil {
+	if err := Failure(result, err); err != nil {
 		return nil, err
 	}
 

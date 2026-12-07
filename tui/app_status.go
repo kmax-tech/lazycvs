@@ -90,9 +90,9 @@ func (m *App) statusesFor(paths []string) map[string]string {
 func refreshMarkedFiles(exec *cvs.CVSExecutor, paths []string, gen uint64) tea.Cmd {
 	return func() tea.Msg {
 		args := append([]string{"status"}, paths...)
-		result, _ := exec.RunReadOnly(args...)
-		if result == nil {
-			return markedStatusMsg{paths: paths, gen: gen}
+		result, err := exec.RunReadOnly(args...)
+		if err := cvs.Failure(result, err); err != nil {
+			return markedStatusMsg{paths: paths, gen: gen, err: err}
 		}
 		statuses := cvs.ParseStatus(result.Combined)
 		// `cvs status <path>` reports the basename only ("File: notes.txt")
@@ -118,9 +118,9 @@ func loadDirStatus(executor *cvs.CVSExecutor, dir string, epoch, gen uint64) tea
 		if dir != "." {
 			args = append(args, dir)
 		}
-		result, _ := executor.RunReadOnly(args...)
-		if result == nil {
-			return dirStatusMsg{dir: dir, epoch: epoch, gen: gen}
+		result, err := executor.RunReadOnly(args...)
+		if err := cvs.Failure(result, err); err != nil {
+			return dirStatusMsg{dir: dir, epoch: epoch, gen: gen, err: err}
 		}
 		// Pass `dir` as the parser's default context: some CVS versions
 		// skip the "Examining <dir>" line for a `-l <dir>` invocation
@@ -278,10 +278,12 @@ func backgroundDirScan(executor *cvs.CVSExecutor, epoch, gen uint64, scope strin
 		dirLabel = "."
 	}
 	return func() tea.Msg {
+		statuses, err := runPartitionScan(executor, scope)
 		return dirStatusMsg{
 			dir:       dirLabel,
 			recursive: true,
-			statuses:  runPartitionScan(executor, scope),
+			statuses:  statuses,
+			err:       err,
 			epoch:     epoch,
 			gen:       gen,
 		}
@@ -292,12 +294,17 @@ func backgroundDirScan(executor *cvs.CVSExecutor, epoch, gen uint64, scope strin
 // synchronously and returns the combined result. Shared between the
 // background-scan Cmd and the parallel branch of refreshStatusUser, so
 // both paths get identical partitioning + concurrency behavior.
-func runPartitionScan(executor *cvs.CVSExecutor, scope string) []cvs.FileStatus {
+//
+// Returns the first failure of any partition (see cvs.Failure). The
+// statuses of the partitions that did answer come back with it, but a
+// caller must not treat them as the state of the whole scope.
+func runPartitionScan(executor *cvs.CVSExecutor, scope string) ([]cvs.FileStatus, error) {
 	root := buildDirTree(executor.WorkDir, scope)
 	specs := partitionTree(root)
 	if len(specs) == 0 {
-		return nil
+		return nil, nil
 	}
+	var firstErr error
 
 	var (
 		mu       sync.Mutex
@@ -319,8 +326,13 @@ func runPartitionScan(executor *cvs.CVSExecutor, scope string) []cvs.FileStatus 
 			if s.dir != "." {
 				args = append(args, s.dir)
 			}
-			result, _ := executor.RunReadOnly(args...)
-			if result == nil {
+			result, err := executor.RunReadOnly(args...)
+			if err := cvs.Failure(result, err); err != nil {
+				mu.Lock()
+				if firstErr == nil {
+					firstErr = err
+				}
+				mu.Unlock()
 				return
 			}
 			parsed := cvs.ParseStatusInDir(result.Combined, s.dir)
@@ -333,7 +345,7 @@ func runPartitionScan(executor *cvs.CVSExecutor, scope string) []cvs.FileStatus 
 		}(spec)
 	}
 	wg.Wait()
-	return combined
+	return combined, firstErr
 }
 
 // cvsStatusCode maps the long-form status strings emitted by `cvs status`

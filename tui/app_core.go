@@ -59,6 +59,7 @@ const (
 // one frame.
 type statusRefreshedMsg struct {
 	result   *cvs.UpdateResult
+	err      error // the dry run failed (server unreachable, …); result is nil
 	statuses []cvs.FileStatus
 	epoch    uint64
 	gen      uint64 // root generation the scan ran against (see App.rootGen)
@@ -78,6 +79,7 @@ type statusRefreshedMsg struct {
 type dirStatusMsg struct {
 	dir       string
 	recursive bool
+	err       error // cvs failed; statuses is not a result
 	statuses  []cvs.FileStatus
 	epoch     uint64
 	gen       uint64 // root generation the scan ran against (see App.rootGen)
@@ -92,6 +94,7 @@ type diffLoadedMsg struct {
 type markedStatusMsg struct {
 	paths    []string         // files that were checked
 	statuses []cvs.FileStatus // results from cvs status
+	err      error            // cvs failed; statuses is not a result
 	gen      uint64           // root generation (see App.rootGen)
 }
 
@@ -797,16 +800,22 @@ func (m *App) refreshStatusUser() tea.Cmd {
 			statuses []cvs.FileStatus
 		)
 		wg.Add(2)
+		var dryErr, scanErr error
 		go func() {
 			defer wg.Done()
-			result, _ = exec.DryRunUpdate()
+			result, dryErr = exec.DryRunUpdate()
 		}()
 		go func() {
 			defer wg.Done()
-			statuses = runPartitionScan(exec, "")
+			statuses, scanErr = runPartitionScan(exec, "")
 		}()
 		wg.Wait()
-		return statusRefreshedMsg{result: result, statuses: statuses, epoch: epoch, gen: gen}
+		if scanErr != nil {
+			// A partial scan must not replace the working revisions
+			// the app holds; the handler skips an empty overlay.
+			statuses = nil
+		}
+		return statusRefreshedMsg{result: result, err: dryErr, statuses: statuses, epoch: epoch, gen: gen}
 	}
 }
 
@@ -1097,6 +1106,11 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.staleRoot(msg.gen) || msg.epoch < m.dirEpoch[msg.dir] {
 			return m, nil
 		}
+		if msg.err != nil {
+			// No answer for this directory: its entries stay as they
+			// are instead of being cleared for an empty result.
+			return m, m.setResult(actionFailure("Status scan", m.targetLabel(msg.dir), msg.err)+" — the status shown is from before", false)
+		}
 		m.dirEpoch[msg.dir] = msg.epoch
 		var toClear []string
 		if msg.recursive {
@@ -1141,6 +1155,11 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.console.refreshContent()
 		if m.staleRoot(msg.gen) {
 			return m, nil
+		}
+		if msg.err != nil {
+			// The server gave no answer: what is on screen stays, and
+			// keeps its age.
+			return m, m.setResult(actionFailure("Status refresh", "the working copy", msg.err)+" — the status shown is from before", false)
 		}
 		// The header's age hangs off this: the moment the whole tree
 		// was last compared with the server.
@@ -1564,6 +1583,9 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case markedStatusMsg:
 		if m.staleRoot(msg.gen) {
 			return m, nil
+		}
+		if msg.err != nil {
+			return m, m.setResult(actionFailure("Status check", pathsLabel(msg.paths), msg.err)+" — the status shown is from before", false)
 		}
 		m.applyStatuses(msg.paths, msg.statuses)
 		// applyStatuses refreshes the tree and the Marked tab, but the

@@ -18,18 +18,28 @@ A connection that dies (no login, server program missing, server program ending 
 
 ## The fix
 
-`unexplainedExit` in `cvs/executor.go`, read by `Failure`: a `status` or `-n update` that ends with exit 1 is a failure unless at least one line of its output is cvs reporting on its work (`workLineRe`: a line with cvs's prefix `cvs update:`, `cvs status:`, `cvs server:`; an update line such as `M a.txt`; a `File:` line of a status block). The error carries what was said: `cvs update failed: Fatal server error: disk full`. Exit 1 without any output is a failure too.
+`unexplainedExit` in `cvs/executor.go`, read by `Failure`: a `status` or `-n update` that ends with exit 1 is a failure unless its output ends with cvs reporting on its work. The server's error ends its answer, so its words are the last line, whether it gave up at once or after answering for part of the tree. What counts as cvs reporting: a line with its prefix (`cvs update:`, `cvs status:`, `cvs server:`), an update line such as `M a.txt`, and for `status` the lines of a status block (`updateLineRe`, `statusLineRe`). Exit 1 without any output is a failure too.
 
-The rule asks for one such line, not for every line to be one. The stricter form would have raised a false alarm on every run against the real server, where the `? file` lines arrive on the error stream, and on a server that prints a greeting.
+The error carries what was said: `cvs update failed: Fatal server error: disk full`, and `cvs update failed: stopped after a partial answer: Fatal server error: disk full` when ordinary lines came first.
+
+What the app does with it:
+
+- Dry run refused or cut short: the refresh is an error, the status on screen stays the one from before. The part the server did answer is not taken over.
+- `cvs status` cut short: the failed call is asked again directory by directory (issue 069); directories that still give no answer keep the status they had and are named in the failure line, the rest is current.
+
+A first version (commit 6fc0ea7) asked only for one line of cvs anywhere in the output. A server that answered for one directory and then gave up passed as a complete answer: the files of the other directories lost their status.
+
+Judging every line instead of the end was rejected: against the real server the `? file` lines arrive on the error stream, and a line the rule does not know in the middle of an answer (a greeting, the messages of a merge) says nothing about whether the answer is complete.
 
 ## Checked
 
 - `make check`, exit 0.
-- `TestFailure` (`cvs/executor_test.go`): six cases, two of them red with the rule switched off (`Failure = <nil>, want "cvs update failed: Fatal server error: disk full"`); four hold what must not be a failure (a warning in cvs's own voice, an unknown line among ordinary ones, unknown words at exit 0, `diff`).
-- `TestStatusRefreshAgainstARefusingServer` (`tui/status_failure_test.go`): four servers through `CVS_SERVER`. The server error was red with the rule switched off ("refresh returned no error"); the two dead connections (asserted on cvs's "end of file from server") and the greeting server passed before and after.
+- `TestFailure` (`cvs/executor_test.go`): nine cases. Red with the rule switched off: the refusal alone and exit 1 without output. Red against the first version: the dry run and the status cut short after a partial answer. Five hold what must not be a failure (a warning in cvs's own voice, unknown lines before and between ordinary ones, a status at exit 1 that ends inside a block, unknown words at exit 0, `diff`).
+- `TestStatusRefreshAgainstARefusingServer` (`tui/status_failure_test.go`): six servers through `CVS_SERVER`, the working copy with three directories. Red with the rule switched off: the server error. Red against the first version: the server giving up in the middle of the dry run ("refresh returned no error") and in the middle of `cvs status` (`unanswered = ""`, want `b`). The two dead connections and the greeting server passed before and after.
+- In the run against the first version the greeting case failed once as well; it passed in 3 further runs against that version and in 14 against this one. The reason was not found.
 
 ## Not checked
 
-- A refusal that arrives among ordinary lines (the server answers for some directories, then fails) passes as before.
+- An error that arrives in the middle of a line. cvs sends a file's line in pieces (`MT text M `, `MT fname b/f.txt`); a server error between the pieces prints as `M Fatal server error: disk full`, which reads as an update line and passes. Seen when the test first cut at the file name.
 - `diff` and `log`, whose exit 1 is also counted as success: their output is file content and not judged.
-- The real remote server. Its dry run was looked at once by hand (first 20 lines: one `cvs update:` line, the rest `? file`), which the rule accepts.
+- The real remote server. Its dry run was looked at once by hand (first 20 lines: one `cvs update:` line, the rest `? file`), which the rule accepts. Whether a dry run there that involves a merge ends in a line the rule knows was not seen.

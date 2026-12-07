@@ -260,9 +260,9 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 //     cannot tell this from "there are differences" — both are 1, and
 //     for diff, status, log, -n update and update -C the executor counts
 //     exit 1 as success (isInformationalExit);
-//   - "cvs <command> failed: <the output>", when a status or dry-run
-//     update ended with exit 1 and nothing in its output is cvs
-//     reporting on its work (see unexplainedExit);
+//   - "cvs <command> failed: <the end of the output>", when a status or
+//     dry-run update ended with exit 1 and its output does not end with
+//     cvs reporting on its work, or is empty (see unexplainedExit);
 //   - "cvs <command> exited <n>", for every other exit status the
 //     executor does not count as success;
 //   - nil otherwise.
@@ -286,63 +286,96 @@ func Failure(r *CommandResult, err error) error {
 }
 
 // unexplainedExit reports a status or dry-run update that ended with
-// exit 1 although no line of its output is cvs reporting on its work.
-// These are the two commands whose empty answer reads as "nothing has
-// changed", and whose exit 1 the executor counts as success
+// exit 1 although the last thing in its output is not cvs reporting on
+// its work. These are the two commands whose missing lines read as
+// "nothing has changed", and whose exit 1 the executor counts as success
 // (isInformationalExit). A dry run is an update with -n anywhere among
-// its arguments, as isInformationalExit reads it. said is the output on
-// one line, shortened.
+// its arguments, as isInformationalExit reads it.
 //
-// It catches what a server says in its own words when it refuses, for
-// which no fixed wording exists — seen with cvs 1.12.13 through :fork:
-// and a server that answers only "E Fatal server error: disk full":
+// It catches what a server says in its own words when it gives up, for
+// which no fixed wording exists. The server's error ends its answer, so
+// its words are the last line — whether it gave up at once or after
+// answering for part of the tree. Seen with cvs 1.12.13 through :fork:
+// and a server that sends "E Fatal server error: disk full":
 //
-//	Fatal server error: disk full          (exit 1, nothing else)
+//	? a/new.txt
+//	Fatal server error: disk full          (exit 1)
 //
-// One line in cvs's own voice is enough to count the run as answered
-// (workLineRe): the rule is meant to raise no false alarm, so a refusal
-// that arrives among ordinary lines is not caught here.
+// Only the end is judged, not every line: an unknown line followed by
+// ordinary ones is not a failure.
+//
+// said is the unknown end of the output on one line — its last three
+// lines, after a "…" when there were more — or "exit 1 without any
+// output". When cvs had reported something before the unknown end, said
+// starts with "stopped after a partial answer".
 func unexplainedExit(r *CommandResult) (said string, unexplained bool) {
 	if r == nil || r.ExitCode != 1 {
 		return "", false
 	}
 	sub := subcommand(r.Args)
-	if sub != "status" && !(sub == "update" && hasFlag(r.Args, "-n")) {
+	var workLine *regexp.Regexp
+	switch {
+	case sub == "status":
+		workLine = statusLineRe
+	case sub == "update" && hasFlag(r.Args, "-n"):
+		workLine = updateLineRe
+	default:
 		return "", false
 	}
 	out := r.Combined
 	if out == "" {
 		out = r.Stdout
 	}
-	if workLineRe.MatchString(out) {
-		return "", false
-	}
 	var lines []string
 	for _, line := range strings.Split(out, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			lines = append(lines, line)
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, strings.TrimRight(line, " \t\r"))
 		}
 	}
 	if len(lines) == 0 {
 		return "exit 1 without any output", true
 	}
-	const shown = 3
-	if len(lines) > shown {
-		lines = append(lines[:shown], "…")
+	end := len(lines)
+	for end > 0 && !workLine.MatchString(lines[end-1]) {
+		end--
 	}
-	return strings.Join(lines, " / "), true
+	if end == len(lines) {
+		return "", false
+	}
+	unknown := lines[end:]
+	const shown = 3
+	if len(unknown) > shown {
+		unknown = append([]string{"…"}, unknown[len(unknown)-shown:]...)
+	}
+	for i := range unknown {
+		unknown[i] = strings.TrimSpace(unknown[i])
+	}
+	said = strings.Join(unknown, " / ")
+	if end > 0 {
+		said = "stopped after a partial answer: " + said
+	}
+	return said, true
 }
 
-// workLineRe matches a line in which cvs reports on its work for a
-// status or an update:
-//   - a message with cvs's own prefix, from the client or passed on from
-//     the server: "cvs update: …", "cvs status: …", "cvs server: …";
-//   - an update line: one status letter, a space, the path ("M a.txt",
-//     "? new.txt");
-//     any text that starts this way matches as well, and one such line
-//     is enough for the run to count as answered;
-//   - a block of cvs status: its "File: " line.
-var workLineRe = regexp.MustCompile(`(?m)^(cvs (update|status|server): |[UPMCAR?] \S|File: )`)
+// cvsVoice is how a message of cvs itself starts, from the client or
+// passed on from the server: "cvs update: …", "cvs status: …",
+// "cvs server: …". The first word is the program's name and need not be
+// "cvs". A last line in this voice is trusted whatever it says: cvs
+// warns in it at exit 1 as a matter of course ("cannot open directory
+// …"), and what stops a command it words as "[… aborted]" (abortReason).
+const cvsVoice = `\S+ (update|status|server): `
+
+// updateLineRe matches a line in which cvs reports on its work for an
+// update: a message in its own voice (cvsVoice), or an update line —
+// one status letter, a space, the path ("M a.txt", "? new.txt"). Any
+// text that starts like an update line matches as well.
+var updateLineRe = regexp.MustCompile(`^(` + cvsVoice + `|[UPMCAR?] \S)`)
+
+// statusLineRe is updateLineRe for cvs status: its own voice, a
+// "? new.txt" line, and the lines of a status block — the row of "=",
+// "File: …" and the indented lines below it. Any indented line matches,
+// inside a block or not.
+var statusLineRe = regexp.MustCompile(`^(` + cvsVoice + `|\? \S|={20,}|File: |[ \t]+\S)`)
 
 // Aborted reports whether cvs said it stopped before doing its work
 // (see abortReason).

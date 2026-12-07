@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -187,67 +188,117 @@ func startupScanWithGoneDir(t *testing.T, access string) {
 	}
 }
 
-// A server can refuse in any words. Each case replaces the cvs server
-// with a script (cvs starts the program named in CVS_SERVER for :fork:)
-// and asks for the status: a refusal must come back as an error, never
-// as "no file has changes" — with the server's words when it sent any,
-// with cvs's "end of file from server" when the connection just ended.
-// A server that only adds a line of its own before working must not be
-// an error: the refresh then reports f.txt as modified.
+// A server can refuse in any words, at once or after answering for part
+// of the tree. Each case replaces the cvs server with a script (cvs
+// starts the program named in CVS_SERVER for :fork:) and asks for the
+// status of a working copy with the directories a, b and c, one
+// modified file in each, and one file cvs does not know (a/new.txt).
+//
+// A refusal must never read as "no file has changes":
+//   - when the dry run is refused or cut short, the refresh is an error
+//     that carries the server's words, or cvs's "end of file from
+//     server" when the connection just ended;
+//   - when only `cvs status` is cut short, the refresh succeeds and the
+//     directory without an answer travels as unanswered.
+//
+// A server that only adds a line of its own before working is no error.
+//
+// realServer is the real cvs server; cutAt pipes its answer through awk,
+// which replaces the first line containing $CUT_AT and everything after
+// it with the error a server sends when it gives up.
 func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
+	const realServer = `"$REAL_CVS" "$@"`
+	const cutAt = realServer + ` | awk -v pat="$CUT_AT" '{ if (index($0, pat)) { print "E Fatal server error: disk full"; print "error  "; fflush(); exit } print; fflush() }'`
 	for _, c := range []struct {
-		name    string
-		server  string // body of the script standing in for `cvs server`
-		wantErr string // part of the error; "" = the refresh must succeed and report f.txt as modified
+		name           string
+		server         string // body of the script standing in for `cvs server`
+		cutAt          string // $CUT_AT for the script
+		wantErr        string // part of the refresh's error; "" = it must succeed with a/, b/, c/f.txt modified
+		wantUnanswered string // directory the status scan must report as unanswered
 	}{
-		{"the server reports an error of its own",
-			`echo "E Fatal server error: disk full"; echo "error  "; cat >/dev/null`,
-			"Fatal server error: disk full"},
-		{"the connection ends before the server answers",
-			`echo "Permission denied (publickey)." >&2; exit 255`,
-			"end of file from server"},
-		{"the server program exits at once",
-			`exit 1`,
-			"end of file from server"},
-		{"the server greets, then works",
-			`echo "Welcome to the server"; exec "$REAL_CVS" "$@"`,
-			""},
+		{name: "the server reports an error of its own",
+			server:  `echo "E Fatal server error: disk full"; echo "error  "; cat >/dev/null`,
+			wantErr: "cvs update failed: Fatal server error: disk full"},
+		{name: "the connection ends before the server answers",
+			server:  `echo "Permission denied (publickey)." >&2; exit 255`,
+			wantErr: "end of file from server"},
+		{name: "the server program exits at once",
+			server:  `exit 1`,
+			wantErr: "end of file from server"},
+		{name: "the server gives up in the middle of the dry run",
+			// The server sends "M ? a/new.txt" first and opens every
+			// modified file's line with "MT text M ": the cut falls
+			// between the two, on a line boundary of what cvs prints.
+			server: cutAt, cutAt: "MT text M",
+			wantErr: "stopped after a partial answer: Fatal server error: disk full"},
+		{name: "the server gives up in the middle of cvs status",
+			server: cutAt, cutAt: "Examining b",
+			wantUnanswered: "b"},
+		{name: "the server greets, then works",
+			server: `echo "Welcome to the server"; exec ` + realServer},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cvsBin, _, root, run, write := cvsSandbox(t, ":fork:")
 			run(root, "init")
 			imp := filepath.Join(root, "imp")
-			if err := os.Mkdir(imp, 0755); err != nil {
-				t.Fatal(err)
+			for _, d := range []string{"a", "b", "c"} {
+				if err := os.MkdirAll(filepath.Join(imp, d), 0755); err != nil {
+					t.Fatal(err)
+				}
+				write(filepath.Join(imp, d, "f.txt"), "one\n")
 			}
-			write(filepath.Join(imp, "f.txt"), "one\n")
 			run(imp, "import", "-m", "init", "mod", "vendor", "start")
 			run(root, "checkout", "-d", "wc", "mod")
 			wc := filepath.Join(root, "wc")
-			write(filepath.Join(wc, "f.txt"), "changed\n")
+			for _, d := range []string{"a", "b", "c"} {
+				write(filepath.Join(wc, d, "f.txt"), "changed\n")
+			}
+			write(filepath.Join(wc, "a", "new.txt"), "new\n")
 
 			server := filepath.Join(root, "server.sh")
 			if err := os.WriteFile(server, []byte("#!/bin/sh\n"+c.server+"\n"), 0755); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("REAL_CVS", cvsBin)
+			t.Setenv("CUT_AT", c.cutAt)
 			t.Setenv("CVS_SERVER", server)
 
 			msg := realCvsApp(wc, cvsBin).refreshStatusUser()().(statusRefreshedMsg)
-			if c.wantErr == "" {
-				if msg.err != nil {
-					t.Fatalf("refresh failed: %v", msg.err)
+			if c.wantErr != "" {
+				if msg.err == nil {
+					t.Fatalf("refresh returned no error, result %+v", msg.result)
 				}
-				if m := msg.result.Modified; len(m) != 1 || m[0].Path != "f.txt" {
-					t.Errorf("modified = %+v, want f.txt alone", m)
+				if !strings.Contains(msg.err.Error(), c.wantErr) {
+					t.Errorf("error = %q, want it to contain %q", msg.err, c.wantErr)
 				}
 				return
 			}
-			if msg.err == nil {
-				t.Fatalf("refresh returned no error, result %+v", msg.result)
+			if msg.err != nil {
+				t.Fatalf("refresh failed: %v", msg.err)
 			}
-			if !strings.Contains(msg.err.Error(), c.wantErr) {
-				t.Errorf("error = %q, want it to name %q", msg.err, c.wantErr)
+			var modified []string
+			for _, f := range msg.result.Modified {
+				modified = append(modified, f.Path)
+			}
+			sort.Strings(modified)
+			if got, want := strings.Join(modified, " "), "a/f.txt b/f.txt c/f.txt"; got != want {
+				t.Errorf("modified = %q, want %q", got, want)
+			}
+			var unanswered []string
+			for dir := range msg.unanswered {
+				unanswered = append(unanswered, dir)
+			}
+			if got := strings.Join(unanswered, " "); got != c.wantUnanswered {
+				t.Errorf("unanswered = %q (%v), want %q", got, msg.unanswered, c.wantUnanswered)
+			}
+			answered := map[string]bool{}
+			for _, fs := range msg.statuses {
+				answered[fs.Path] = true
+			}
+			for _, d := range []string{"a", "b", "c"} {
+				if got, want := answered[d+"/f.txt"], d != c.wantUnanswered; got != want {
+					t.Errorf("cvs status answered for %s/f.txt = %v, want %v", d, got, want)
+				}
 			}
 		})
 	}

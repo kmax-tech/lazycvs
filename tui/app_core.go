@@ -1224,12 +1224,19 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// (no new revision until commit), but revert can change the
 		// working-copy diff cache for the path; safest to drop the
 		// per-path History cache so the next view re-fetches.
+		// A force update of a directory ends in the review: whenever
+		// the outcome says a directory was reverted, and whenever a
+		// review is waiting for this run — a failure before cvs ran
+		// carries no outcome, and the review must not wait for ever.
+		forced := msg.reverted.directory || m.review.awaits(msg.paths)
 		if msg.err != nil {
-			notifyCmd := m.setResult(actionFailure("Action", pathsLabel(msg.paths), msg.err), false)
-			if msg.reverted.directory {
+			var notifyCmd tea.Cmd
+			if forced {
 				// A force update that failed part-way still replaced
 				// files; the review lists them next to the error.
-				notifyCmd = tea.Batch(notifyCmd, m.finishForceUpdate(msg.paths[0], msg.reverted, msg.err))
+				notifyCmd = m.finishForceUpdate(msg.paths[0], msg.reverted, msg.err)
+			} else {
+				notifyCmd = m.setResult(actionFailure("Action", pathsLabel(msg.paths), msg.err), false)
 			}
 			invalidateCmd := m.invalidateHistoryCache(msg.paths)
 			return m, tea.Batch(notifyCmd, m.refreshStatusForTargets(msg.paths), invalidateCmd)
@@ -1244,7 +1251,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A force update of a directory lists what it replaced, in the
 		// same review an update ends in.
 		var notifyCmd tea.Cmd
-		if msg.reverted.directory {
+		if forced {
 			notifyCmd = m.finishForceUpdate(msg.paths[0], msg.reverted, nil)
 		}
 		invalidateCmd := m.invalidateHistoryCache(msg.paths)
@@ -1412,7 +1419,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, doRemove(m.exec, msg.paths, msg.statuses)
 
 	case updateDoneMsg:
-		reviewed := m.review.active() && len(msg.paths) == 1 && msg.paths[0] == m.review.target
+		reviewed := m.review.awaits(msg.paths) || m.review.takesRerun(msg.paths)
 		var notifyCmd tea.Cmd
 		switch {
 		case reviewed && len(msg.inTheWay) > 0:
@@ -1570,10 +1577,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleConflictResolve(msg)
 
 	case forceUpdateMsg:
-		if m.review.phase == reviewPreview && len(msg.paths) == 1 && msg.paths[0] == m.review.target {
-			// `U` in the preview, confirmed: the review waits for it.
-			m.review.phase = reviewRunning
-		}
+		m.beginForcedRun(msg.paths)
 		for _, p := range msg.paths {
 			delete(m.filelist.marked, p)
 		}

@@ -87,8 +87,10 @@ func TestReviewBarText(t *testing.T) {
 			"Updated sub/ — 2 fetched · 1 kept · 1 conflict  esc:close"},
 		{"forced result", updateReview{phase: reviewResult, forced: true, backups: 1, entries: map[string]string{"a": "U", "b": "U"}},
 			"Server version of sub/ — 2 fetched · 1 .lazycvs-backup  esc:close"},
-		{"failed", updateReview{phase: reviewResult, err: errors.New("cvs update exited 1"), entries: map[string]string{"a": "U"}},
-			"Update of sub/ failed: cvs update exited 1 — 1 fetched before  esc:close"},
+		{"failed", updateReview{phase: reviewResult, err: errors.New("cvs update exited 1"), entries: map[string]string{"a": "U", "b": "M"}},
+			"Update of sub/ failed: cvs update exited 1 — 1 fetched · 1 kept before that  esc:close"},
+		{"forced, failed", updateReview{phase: reviewResult, forced: true, backups: 1, err: errors.New("cvs update exited 1"), entries: map[string]string{"a": "U"}},
+			"Server version of sub/ failed: cvs update exited 1 — 1 fetched · 1 .lazycvs-backup before that  esc:close"},
 	} {
 		if got := c.r.barText("sub/"); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
@@ -292,22 +294,6 @@ func TestFinishReviewedUpdate(t *testing.T) {
 		t.Errorf("failed update: %+v, want the result phase with the error and the fetched file", app.review)
 	}
 
-	// A file held back by a local copy stays listed as blocked; the
-	// re-run replaces it and keeps what the first run fetched.
-	app, _ = reviewTestApp(t)
-	app.review.phase = reviewRunning
-	app.finishReviewedUpdate(updateDoneMsg{
-		paths: []string{"."}, inTheWay: []string{"sub/new.txt"},
-		result: cvs.ParseUpdate("U top.txt\n", "", ""),
-	})
-	if app.review.entries["sub/new.txt"] != "!" || app.review.entries["top.txt"] != "U" {
-		t.Errorf("blocked file: entries %v", app.review.entries)
-	}
-	app.finishReviewedUpdate(updateDoneMsg{paths: []string{"."}, result: cvs.ParseUpdate("U sub/new.txt\n", "", "")})
-	if app.review.entries["sub/new.txt"] != "U" || app.review.entries["top.txt"] != "U" {
-		t.Errorf("after the re-run: entries %v, want both fetched", app.review.entries)
-	}
-
 	// An update that changed nothing leaves no empty list behind.
 	app, _ = reviewTestApp(t)
 	app.review.phase = reviewRunning
@@ -359,5 +345,50 @@ func TestReviewHoldsFollow(t *testing.T) {
 	app.closeReview()
 	if !app.followIdle() {
 		t.Error("followIdle = false after the review closed")
+	}
+}
+
+// A file held back by a local copy is listed as blocked. Once the
+// in-the-way dialog has moved the copy aside, the app updates the
+// blocked files themselves — not the review's target — and that
+// second run has to reach the review too (audit 2026-12-07, B3).
+func TestReviewTakesTheRerunForBlockedFiles(t *testing.T) {
+	app, _ := reviewTestApp(t)
+	app.review.phase = reviewRunning
+	model, _ := app.Update(updateDoneMsg{
+		paths: []string{"."}, inTheWay: []string{"sub/new.txt"},
+		result: cvs.ParseUpdate("U top.txt\n", "", ""),
+	})
+	after := model.(App)
+	if after.review.entries["sub/new.txt"] != "!" || after.review.entries["top.txt"] != "U" {
+		t.Fatalf("first run: entries %v, want top.txt fetched and sub/new.txt blocked", after.review.entries)
+	}
+	model, _ = after.Update(updateDoneMsg{paths: []string{"sub/new.txt"}, result: cvs.ParseUpdate("U sub/new.txt\n", "", "")})
+	after = model.(App)
+	if after.review.entries["sub/new.txt"] != "U" || after.review.entries["top.txt"] != "U" {
+		t.Errorf("after the re-run: entries %v, want both fetched", after.review.entries)
+	}
+
+	// An update of some other file meanwhile is not the review's.
+	model, _ = after.Update(updateDoneMsg{paths: []string{"sub/deep/modified.txt"}, result: cvs.ParseUpdate("U sub/deep/modified.txt\n", "", "")})
+	if _, listed := model.(App).review.entries["sub/deep/modified.txt"]; listed {
+		t.Error("an unrelated file update was taken into the review")
+	}
+}
+
+// "Server wins" out of the preview must end the review whatever comes
+// back — also a failure before cvs ran, which carries no directory
+// outcome. The review used to stay in "running", where every key is
+// refused (audit 2026-12-07, B4).
+func TestForceUpdateFromPreviewAlwaysEndsTheRun(t *testing.T) {
+	app, _ := reviewTestApp(t)
+	model, _ := app.Update(forceUpdateMsg{paths: []string{"."}})
+	running := model.(App)
+	if running.review.phase != reviewRunning {
+		t.Fatalf("after the confirmed force update: phase %d, want reviewRunning", running.review.phase)
+	}
+	model, _ = running.Update(actionDoneMsg{paths: []string{"."}, err: errors.New("path escapes the working copy")})
+	if after := model.(App); after.review.phase == reviewRunning {
+		t.Error("the review is still running after the force update came back failed")
 	}
 }

@@ -180,17 +180,18 @@ func (r updateReview) barText(label string) string {
 	case reviewRunning:
 		return "Updating " + label + "…"
 	case reviewResult:
-		switch {
-		case r.err != nil:
-			return "Update of " + label + " failed: " + r.err.Error() + " — " +
-				joinCounts(countPart{len(r.entries), "fetched before"}) + "  esc:close"
-		case r.forced:
-			return "Server version of " + label + " — " + joinCounts(
-				countPart{c.fetched, "fetched"}, countPart{r.backups, backupSuffix}) + "  esc:close"
-		}
-		return "Updated " + label + " — " + joinCounts(
+		done := joinCounts(
 			countPart{c.fetched, "fetched"}, countPart{c.modified, "kept"},
-			countPart{c.conflicts, "conflict"}) + "  esc:close"
+			countPart{c.conflicts, "conflict"}, countPart{c.blocked, "blocked"},
+			countPart{r.backups, backupSuffix})
+		what, ok := "Update of ", "Updated "
+		if r.forced {
+			what, ok = "Server version of ", "Server version of "
+		}
+		if r.err != nil {
+			return what + label + " failed: " + r.err.Error() + " — " + done + " before that  esc:close"
+		}
+		return ok + label + " — " + done + "  esc:close"
 	}
 	return ""
 }
@@ -330,10 +331,7 @@ func (m *App) showReview(next updateReview) {
 // closeReview ends the review and gives the file pane back: the view
 // mode from before, and the directory under the tree cursor.
 func (m *App) closeReview() {
-	if m.review.listsFiles() {
-		m.filelist.viewMode = m.review.viewBefore
-	}
-	m.review = updateReview{}
+	m.dropReview()
 	m.updateFileList()
 }
 
@@ -349,6 +347,46 @@ func (m *App) setReviewFileList() {
 		return info.Size(), true
 	})
 	m.filelist.SetFiles(dir, files, subDirs)
+}
+
+// awaits reports whether the review is waiting for the outcome of a
+// run on paths: it is running, and paths is its target.
+func (r updateReview) awaits(paths []string) bool {
+	return r.phase == reviewRunning && len(paths) == 1 && paths[0] == r.target
+}
+
+// takesRerun reports whether an update of paths is the second run for
+// files this review lists as blocked: after the in-the-way dialog the
+// app updates those files themselves, not the review's target.
+func (r updateReview) takesRerun(paths []string) bool {
+	if r.phase != reviewResult || len(paths) == 0 {
+		return false
+	}
+	for _, p := range paths {
+		if r.entries[p] != "!" {
+			return false
+		}
+	}
+	return true
+}
+
+// beginForcedRun is the confirmed "server wins" for paths. When it
+// was asked out of this review's preview, the review waits for its
+// outcome; a force update of anything else leaves the review alone.
+func (m *App) beginForcedRun(paths []string) {
+	if m.review.phase == reviewPreview && len(paths) == 1 && paths[0] == m.review.target {
+		m.review.phase = reviewRunning
+	}
+}
+
+// dropReview forgets the review without rebuilding the file pane — for
+// a change of working copy, which builds a new pane itself. The view
+// mode from before the review is put back.
+func (m *App) dropReview() {
+	if m.review.listsFiles() {
+		m.filelist.viewMode = m.review.viewBefore
+	}
+	m.review = updateReview{}
 }
 
 // runReviewedUpdate is `u` in the preview: the update of the target.
@@ -390,7 +428,9 @@ func (m *App) finishReviewedUpdate(msg updateDoneMsg) tea.Cmd {
 
 // finishForceUpdate lists what a force update of a directory replaced.
 // It may come out of a preview (`U` there) or straight from the `U`
-// key; a directory that already matched the server gets a banner.
+// key. With nothing replaced there is nothing to list: the review
+// closes, and the banner says the directory already matched the
+// server, or why the force update failed.
 func (m *App) finishForceUpdate(target string, o revertOutcome, err error) tea.Cmd {
 	entries := forceEntries(o)
 	label := m.targetLabel(target)

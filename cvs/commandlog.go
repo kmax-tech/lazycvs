@@ -47,12 +47,17 @@ func NewCommandLog(maxSize int) *CommandLog {
 func (l *CommandLog) Add(result CommandResult) {
 	entry := ConsoleEntry{CommandResult: result}
 
-	// Stdout and Stderr now share the same combined output (the
-	// executor merges them so the stream order matches cvs's actual
-	// write order — see cvs/executor.go::run). Iterate once and
+	// Stdout and Stderr share the same combined output (the executor
+	// merges them so the stream order matches cvs's actual write order
+	// — see cvs/executor.go::run), except in a split result, where
+	// Combined is that text. Iterate once and
 	// classify each line by content: cvs's "cvs <cmd>: …" progress /
 	// warning messages count as warnings or stderr, the rest as data.
-	for _, line := range splitLines(result.Stdout) {
+	shown := result.Stdout
+	if result.Split {
+		shown = result.Combined
+	}
+	for _, line := range splitLines(shown) {
 		switch {
 		case isWarnLine(line):
 			entry.WarnLines = append(entry.WarnLines, line)

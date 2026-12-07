@@ -151,7 +151,9 @@ func dashPathArgs(workDir string, args []string) []string {
 // once closed (Retire); such a command is not logged and returns
 // ErrRetired. stdout, when non-nil, receives the raw stdout bytes and the
 // result's text fields hold only stderr plus a size note (see
-// RunReadOnlyStdout); nil merges both streams into the result.
+// RunReadOnlyStdout); nil merges both streams into the result — except
+// for a dry-run update, whose streams the result holds apart
+// (splitStreams).
 func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout time.Duration, args ...string) (*CommandResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -180,7 +182,8 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 	// serializes writes from cvs at the syscall boundary so the
 	// captured byte order matches cvs's actual write order.
 	//
-	// Side effect: result.Stdout and result.Stderr end up identical
+	// Side effect (not for a dry-run update, see below):
+	// result.Stdout and result.Stderr end up identical
 	// (both = combined output). Callers that used stderr for warning
 	// regexes (move-away, stale dirs) keep working because those
 	// regexes are specific enough that running them over the combined
@@ -190,6 +193,14 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 	cmd.Stderr = &combined
 	if stdout != nil {
 		cmd.Stdout = stdout
+	}
+	// A dry-run update is read stream by stream (see splitStreams).
+	split := stdout == nil && isDryRunUpdate(args)
+	var streams *splitStreams
+	if split {
+		streams = &splitStreams{}
+		cmd.Stdout = streamWriter{streams, &streams.stdout}
+		cmd.Stderr = streamWriter{streams, &streams.stderr}
 	}
 
 	start := time.Now()
@@ -208,12 +219,19 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 		}
 	}
 
+	// One merged text in all three fields, or for a split run each
+	// stream in its own field and Combined in the order of arrival.
+	outText, errText, bothText := combined.String(), combined.String(), combined.String()
+	if split {
+		outText, errText, bothText = streams.stdout.String(), streams.stderr.String(), streams.arrived.String()
+	}
 	result := &CommandResult{
 		Command:   e.CVSBin + " " + strings.Join(quoted, " "),
 		Args:      args,
-		Stdout:    combined.String(),
-		Stderr:    combined.String(),
-		Combined:  combined.String(),
+		Stdout:    outText,
+		Stderr:    errText,
+		Combined:  bothText,
+		Split:     split,
 		Duration:  duration,
 		Timestamp: start,
 		WorkDir:   e.WorkDir,
@@ -229,13 +247,13 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 			}
 		} else if ctx.Err() == context.DeadlineExceeded {
 			result.ExitCode = -1
-			// Append to both — Stdout and Stderr share the same combined
-			// stream now (see executor.go::run), so a single-stream
-			// append would break the invariant and hide the timeout from
-			// the Console panel (which renders result.Stdout).
+			// Append to all three: the Console panel renders Stdout,
+			// or Combined for a split run, and the timeout must show
+			// in either.
 			msg := "\nTimeout: command exceeded " + timeout.String()
 			result.Stdout += msg
 			result.Stderr += msg
+			result.Combined += msg
 		}
 	}
 
@@ -251,6 +269,45 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 	return result, nil
 }
 
+// splitStreams collects a command's stdout and stderr each on its own,
+// and both together in the order their pieces arrived here.
+//
+// Why a dry-run update is read this way: its file lines ("M a.txt") are
+// on stdout and a server's error is on stderr. A server that gives up
+// in the middle of a file line leaves stdout ending without a newline
+// ("M " or "M a.txt"); merged into one stream that reads as the file
+// "M Fatal server error: disk full" (issue 072). Nothing that reads a
+// dry run needs the two streams in one order.
+//
+// arrived is for the Console panel only. Its order is the order the
+// two pipes were read in, which can differ from the order cvs wrote in
+// when both streams are written at nearly the same time.
+type splitStreams struct {
+	mu      sync.Mutex
+	stdout  bytes.Buffer
+	stderr  bytes.Buffer
+	arrived bytes.Buffer
+}
+
+// streamWriter writes to one stream of a splitStreams and to its
+// arrived buffer.
+type streamWriter struct {
+	streams *splitStreams
+	own     *bytes.Buffer
+}
+
+func (w streamWriter) Write(p []byte) (int, error) {
+	w.streams.mu.Lock()
+	defer w.streams.mu.Unlock()
+	w.own.Write(p)
+	return w.streams.arrived.Write(p)
+}
+
+// isDryRunUpdate reports whether args are a `cvs -n … update`.
+func isDryRunUpdate(args []string) bool {
+	return subcommand(args) == "update" && hasFlag(args, "-n")
+}
+
 // Failure is the one answer to "did this cvs run fail?" for a finished
 // Run or RunReadOnly. It returns
 //   - err, when the command could not be started or timed out;
@@ -262,7 +319,8 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 //     exit 1 as success (isInformationalExit);
 //   - "cvs <command> failed: <the end of the output>", when a status or
 //     dry-run update ended with exit 1 and its output does not end with
-//     cvs reporting on its work, or is empty (see unexplainedExit);
+//     cvs reporting on its work, or is empty; and, at any exit status,
+//     when a dry run's stdout ends inside a line (see unexplainedExit);
 //   - "cvs <command> exited <n>", for every other exit status the
 //     executor does not count as success;
 //   - nil otherwise.
@@ -285,18 +343,17 @@ func Failure(r *CommandResult, err error) error {
 	return nil
 }
 
-// unexplainedExit reports a status or dry-run update that ended with
-// exit 1 although the last thing in its output is not cvs reporting on
-// its work. These are the two commands whose missing lines read as
-// "nothing has changed", and whose exit 1 the executor counts as success
-// (isInformationalExit). A dry run is an update with -n anywhere among
-// its arguments, as isInformationalExit reads it.
+// unexplainedExit reports a status or dry-run update whose output does
+// not end with cvs reporting on its work. These are the two commands
+// whose missing lines read as "nothing has changed", and whose exit 1
+// the executor counts as success (isInformationalExit).
 //
 // It catches what a server says in its own words when it gives up, for
 // which no fixed wording exists. The server's error ends its answer, so
-// its words are the last line — whether it gave up at once or after
-// answering for part of the tree. Seen with cvs 1.12.13 through :fork:
-// and a server that sends "E Fatal server error: disk full":
+// its words are the last thing cvs prints — whether it gave up at once
+// or after answering for part of the tree. Seen with cvs 1.12.13
+// through :fork: and a server that sends "E Fatal server error: disk
+// full":
 //
 //	? a/new.txt
 //	Fatal server error: disk full          (exit 1)
@@ -304,35 +361,62 @@ func Failure(r *CommandResult, err error) error {
 // Only the end is judged, not every line: an unknown line followed by
 // ordinary ones is not a failure.
 //
-// said is the unknown end of the output on one line — its last three
-// lines, after a "…" when there were more — or "exit 1 without any
-// output". When cvs had reported something before the unknown end, said
-// starts with "stopped after a partial answer".
+// What is read:
+//   - status: the merged output (Combined); its last lines must be of
+//     statusLineRe.
+//   - dry-run update: only a split result (CommandResult.Split, which
+//     the executor makes of every dry run) is judged. The last lines of
+//     stderr must be of updateStderrRe, and stdout must end with a
+//     newline — a server that gives up in the middle of a file line
+//     leaves it ending in "M " or "M a.txt". That check does not wait
+//     for exit 1.
+//
+// said is the unknown end on one line — its last three lines, after a
+// "…" when there were more — or "exit 1 without any output". When cvs
+// had reported something before the unknown end, said starts with
+// "stopped after a partial answer"; when stdout ends inside a line,
+// with "stopped in the middle of a line".
 func unexplainedExit(r *CommandResult) (said string, unexplained bool) {
-	if r == nil || r.ExitCode != 1 {
+	if r == nil {
 		return "", false
 	}
-	sub := subcommand(r.Args)
+	var judged string // the text whose end must be cvs reporting
 	var workLine *regexp.Regexp
+	reportedBefore := false // cvs reported something outside judged
 	switch {
-	case sub == "status":
+	case subcommand(r.Args) == "status":
 		workLine = statusLineRe
-	case sub == "update" && hasFlag(r.Args, "-n"):
-		workLine = updateLineRe
+		judged = r.Combined
+		if judged == "" {
+			judged = r.Stdout
+		}
+	case isDryRunUpdate(r.Args) && r.Split:
+		workLine = updateStderrRe
+		judged = r.Stderr
+		reportedBefore = strings.TrimSpace(r.Stdout) != ""
+		if r.Stdout != "" && !strings.HasSuffix(r.Stdout, "\n") {
+			why := lastLine(r.Stderr)
+			if why == "" {
+				why = "no message from cvs"
+			}
+			return "stopped in the middle of a line: " + why, true
+		}
 	default:
 		return "", false
 	}
-	out := r.Combined
-	if out == "" {
-		out = r.Stdout
+	if r.ExitCode != 1 {
+		return "", false
 	}
 	var lines []string
-	for _, line := range strings.Split(out, "\n") {
+	for _, line := range strings.Split(judged, "\n") {
 		if strings.TrimSpace(line) != "" {
 			lines = append(lines, strings.TrimRight(line, " \t\r"))
 		}
 	}
 	if len(lines) == 0 {
+		if reportedBefore {
+			return "", false
+		}
 		return "exit 1 without any output", true
 	}
 	end := len(lines)
@@ -351,7 +435,7 @@ func unexplainedExit(r *CommandResult) (said string, unexplained bool) {
 		unknown[i] = strings.TrimSpace(unknown[i])
 	}
 	said = strings.Join(unknown, " / ")
-	if end > 0 {
+	if end > 0 || reportedBefore {
 		said = "stopped after a partial answer: " + said
 	}
 	return said, true
@@ -365,16 +449,16 @@ func unexplainedExit(r *CommandResult) (said string, unexplained bool) {
 // …"), and what stops a command it words as "[… aborted]" (abortReason).
 const cvsVoice = `\S+ (update|status|server): `
 
-// updateLineRe matches a line in which cvs reports on its work for an
-// update: a message in its own voice (cvsVoice), or an update line —
-// one status letter, a space, the path ("M a.txt", "? new.txt"). Any
-// text that starts like an update line matches as well.
-var updateLineRe = regexp.MustCompile(`^(` + cvsVoice + `|[UPMCAR?] \S)`)
+// updateStderrRe matches a line cvs writes to stderr while an update
+// does its work: a message in its own voice (cvsVoice), or the merge
+// program's ("rcsmerge: warning: conflicts during merge"). The file
+// lines and the other lines of a merge are on stdout.
+var updateStderrRe = regexp.MustCompile(`^(` + cvsVoice + `|rcsmerge: )`)
 
-// statusLineRe is updateLineRe for cvs status: its own voice, a
-// "? new.txt" line, and the lines of a status block — the row of "=",
-// "File: …" and the indented lines below it. Any indented line matches,
-// inside a block or not.
+// statusLineRe matches a line in which cvs reports on its work for a
+// status: its own voice, a "? new.txt" line, and the lines of a status
+// block — the row of "=", "File: …" and the indented lines below it.
+// Any indented line matches, inside a block or not.
 var statusLineRe = regexp.MustCompile(`^(` + cvsVoice + `|\? \S|={20,}|File: |[ \t]+\S)`)
 
 // Aborted reports whether cvs said it stopped before doing its work

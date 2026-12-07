@@ -213,8 +213,9 @@ func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
 		name           string
 		server         string // body of the script standing in for `cvs server`
 		cutAt          string // $CUT_AT for the script
-		wantErr        string // part of the refresh's error; "" = it must succeed with a/, b/, c/f.txt modified
+		wantErr        string // part of the refresh's error; "" = it must succeed with a/, b/, c/f.txt modified and a/new.txt unknown to cvs
 		wantUnanswered string // directory the status scan must report as unanswered
+		wantConsole    string // a stderr line of the dry run the Console panel must show
 	}{
 		{name: "the server reports an error of its own",
 			server:  `echo "E Fatal server error: disk full"; echo "error  "; cat >/dev/null`,
@@ -231,11 +232,22 @@ func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
 			// between the two, on a line boundary of what cvs prints.
 			server: cutAt, cutAt: "MT text M",
 			wantErr: "stopped after a partial answer: Fatal server error: disk full"},
+		// The server sends a file's line in pieces — "MT text M ",
+		// "MT fname b/f.txt", "MT newline". Giving up between them
+		// leaves "M " or "M b/f.txt" without its newline on stdout, and
+		// used to read as a modified file named after the error.
+		{name: "the server gives up after a file's status letter",
+			server: cutAt, cutAt: "MT fname b/f.txt",
+			wantErr: "stopped in the middle of a line: Fatal server error: disk full"},
+		{name: "the server gives up before the end of a file's line",
+			server: cutAt, cutAt: "MT newline",
+			wantErr: "stopped in the middle of a line: Fatal server error: disk full"},
 		{name: "the server gives up in the middle of cvs status",
 			server: cutAt, cutAt: "Examining b",
 			wantUnanswered: "b"},
 		{name: "the server greets, then works",
-			server: `echo "Welcome to the server"; exec ` + realServer},
+			server:      `echo "Welcome to the server"; exec ` + realServer,
+			wantConsole: "unrecognized response `Welcome to the server'"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cvsBin, _, root, run, write := cvsSandbox(t, ":fork:")
@@ -273,7 +285,7 @@ func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
 					return
 				}
 				for _, e := range app.cmdLog.All() {
-					t.Logf("%s (exit %d)\n%s", e.Command, e.ExitCode, e.Stdout)
+					t.Logf("%s (exit %d)\n%s", e.Command, e.ExitCode, e.Combined)
 				}
 			})
 			msg := app.refreshStatusUser()().(statusRefreshedMsg)
@@ -296,6 +308,28 @@ func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
 			sort.Strings(modified)
 			if got, want := strings.Join(modified, " "), "a/f.txt b/f.txt c/f.txt"; got != want {
 				t.Errorf("modified = %q, want %q", got, want)
+			}
+			if u := msg.result.Untracked; len(u) != 1 || u[0].Path != "a/new.txt" {
+				t.Errorf("untracked = %+v, want a/new.txt alone", u)
+			}
+			// The Console panel still gets both streams of the dry
+			// run: its file lines and what cvs said on stderr. Checked
+			// where the refresh succeeds only.
+			dryRuns := 0
+			for _, e := range app.cmdLog.All() {
+				if !e.Split {
+					continue
+				}
+				dryRuns++
+				shown := strings.Join(append(append(e.StdoutLines, e.StderrLines...), e.WarnLines...), "\n")
+				for _, want := range []string{"M a/f.txt", "? a/new.txt", c.wantConsole} {
+					if !strings.Contains(shown, want) {
+						t.Errorf("console lines of the dry run lack %q:\n%s", want, shown)
+					}
+				}
+			}
+			if dryRuns != 1 {
+				t.Errorf("command log holds %d dry runs read stream by stream, want 1", dryRuns)
 			}
 			var unanswered []string
 			for dir := range msg.unanswered {

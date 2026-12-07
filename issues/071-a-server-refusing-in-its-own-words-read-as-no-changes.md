@@ -29,7 +29,7 @@ What the app does with it:
 
 A first version (commit 6fc0ea7) asked only for one line of cvs anywhere in the output. A server that answered for one directory and then gave up passed as a complete answer: the files of the other directories lost their status.
 
-Judging every line instead of the end was rejected: against the real server the `? file` lines arrive on the error stream, and a line the rule does not know in the middle of an answer (a greeting, the messages of a merge) says nothing about whether the answer is complete.
+Judging every line instead of the end was rejected: a line the rule does not know in the middle of an answer (a greeting, the messages of a merge) says nothing about whether the answer is complete.
 
 ## Checked
 
@@ -44,6 +44,6 @@ In one run of `TestStatusRefreshAgainstARefusingServer` against the first versio
 
 ## Not checked
 
-- An error that arrives in the middle of a line. cvs sends a file's line in pieces (`MT text M `, `MT fname b/f.txt`); a server error between the pieces prints as `M Fatal server error: disk full`, which reads as an update line and passes. Seen when the test first cut at the file name.
+- An error that arrives in the middle of a line: fixed afterwards, issue 072.
 - `diff` and `log`, whose exit 1 is also counted as success: their output is file content and not judged.
-- The real remote server. Its dry run was looked at once by hand (first 20 lines: one `cvs update:` line, the rest `? file`), which the rule accepts. A dry run there that involves a merge was not seen; the recorded one is from cvs 1.12.13 on this machine.
+- The real remote server. Its dry run was looked at once by hand (issue 072 has the counts per stream), which the rule accepts. A dry run there that involves a merge was not seen; the recorded one is from cvs 1.12.13 on this machine.

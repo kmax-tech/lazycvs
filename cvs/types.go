@@ -87,7 +87,11 @@ type CommandResult struct {
 	// prints "Examining <dir>" lines to stderr but the corresponding
 	// File: blocks to stdout — only the combined stream lets a parser
 	// associate each file with the right directory.
-	Combined  string        `json:"combined"`
+	Combined string `json:"combined"`
+	// Split: Stdout and Stderr hold what cvs wrote to each stream, and
+	// Combined the two in the order they arrived (see splitStreams in
+	// executor.go). False: all three hold the same merged text.
+	Split     bool          `json:"split,omitempty"`
 	ExitCode  int           `json:"exit_code"`
 	Duration  time.Duration `json:"duration"`
 	Timestamp time.Time     `json:"timestamp"`

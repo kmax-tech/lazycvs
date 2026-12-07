@@ -1,0 +1,32 @@
+package tui
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/kmax-tech/lazycvs/cvs"
+)
+
+// Audit probe, not part of the repo: a commit cvs rejects (the server
+// has a newer revision) — what does doCommit report?
+func TestZZAuditRejectedCommit(t *testing.T) {
+	cvsBin, _, root, run, write := cvsSandbox(t)
+	run(root, "init")
+	imp := filepath.Join(root, "imp")
+	os.Mkdir(imp, 0755)
+	write(filepath.Join(imp, "f.txt"), "one\n")
+	run(imp, "import", "-m", "init", "mod", "vendor", "start")
+	run(root, "checkout", "-d", "wc", "mod")
+	run(root, "checkout", "-d", "other", "mod")
+	write(filepath.Join(root, "other", "f.txt"), "one\nserver\n")
+	run(filepath.Join(root, "other"), "commit", "-m", "second", "f.txt")
+	wc := filepath.Join(root, "wc")
+	write(filepath.Join(wc, "f.txt"), "one\nlocal\n")
+	ex := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(50))
+	msg := doCommit(ex, "mine", nil, []string{"f.txt"})().(commitDoneMsg)
+	t.Logf("commitDoneMsg.err = %v", msg.err)
+	out, _ := os.ReadFile(filepath.Join(wc, "CVS", "Entries"))
+	t.Logf("Entries after: %s", out)
+}

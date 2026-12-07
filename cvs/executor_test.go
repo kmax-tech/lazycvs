@@ -22,6 +22,13 @@ func TestFailure(t *testing.T) {
 		{"aborted behind an informational exit", &CommandResult{Args: []string{"-n", "update"}, ExitCode: 1, Success: true,
 			Combined: "cvs update: warning\ncvs [update aborted]: connect to host failed\n"}, nil,
 			"cvs aborted: cvs [update aborted]: connect to host failed"},
+		// What a cvs server answers when its repository is not there
+		// (cvs 1.12.13 through :fork:, exit 1): no "aborted" anywhere.
+		{"server without its repository behind an informational exit", &CommandResult{Args: []string{"status"}, ExitCode: 1, Success: true,
+			Combined: "Cannot access /srv/cvsroot/CVSROOT\nNo such file or directory\n"}, nil,
+			"cvs aborted: Cannot access /srv/cvsroot/CVSROOT: No such file or directory"},
+		{"a file named like the server's refusal", &CommandResult{Args: []string{"status"}, Success: true,
+			Combined: "File: Cannot access notes.txt\tStatus: Up-to-date\n"}, nil, ""},
 	} {
 		got := Failure(c.r, c.err)
 		switch {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -253,8 +254,9 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 // Failure is the one answer to "did this cvs run fail?" for a finished
 // Run or RunReadOnly. It returns
 //   - err, when the command could not be started or timed out;
-//   - "cvs aborted: <cvs's last line>", when cvs said it stopped before
-//     doing its work (server unreachable, no login). The exit status
+//   - "cvs aborted: <cvs's reason>", when cvs said it stopped before
+//     doing its work (server unreachable, no login, no repository at
+//     the server; see abortReason). The exit status
 //     cannot tell this from "there are differences" — both are 1, and
 //     for diff, status, log, -n update and update -C the executor counts
 //     exit 1 as success (isInformationalExit);
@@ -268,12 +270,8 @@ func Failure(r *CommandResult, err error) error {
 	if r == nil {
 		return nil
 	}
-	if Aborted(r) {
-		out := r.Combined
-		if out == "" {
-			out = r.Stdout
-		}
-		return fmt.Errorf("cvs aborted: %s", lastLine(out))
+	if reason, aborted := abortReason(r); aborted {
+		return fmt.Errorf("cvs aborted: %s", reason)
 	}
 	if !r.Success {
 		return fmt.Errorf("cvs %s exited %d", subcommand(r.Args), r.ExitCode)
@@ -282,14 +280,53 @@ func Failure(r *CommandResult, err error) error {
 }
 
 // Aborted reports whether cvs said it stopped before doing its work
-// (see abortedMarker).
+// (see abortReason).
 func Aborted(r *CommandResult) bool {
-	return r != nil && (strings.Contains(r.Combined, abortedMarker) || strings.Contains(r.Stdout, abortedMarker))
+	_, aborted := abortReason(r)
+	return aborted
+}
+
+// abortReason finds cvs's statement that it stopped before doing its
+// work and returns it as one line. Two forms are known:
+//   - the client's own: a line ending in "aborted]: <why>" (abortedMarker);
+//   - a server that does not find its repository (serverRefusalRe),
+//     which the client passes on without adding an "aborted" line.
+func abortReason(r *CommandResult) (reason string, aborted bool) {
+	if r == nil {
+		return "", false
+	}
+	out := r.Combined
+	if out == "" {
+		out = r.Stdout
+	}
+	if strings.Contains(out, abortedMarker) {
+		return lastLine(out), true
+	}
+	if m := serverRefusalRe.FindStringSubmatch(out); m != nil {
+		reason = m[1]
+		if why := strings.TrimSpace(m[2]); why != "" {
+			reason += ": " + why
+		}
+		return reason, true
+	}
+	return "", false
 }
 
 // abortedMarker is how cvs ends its message when a command stopped
 // before doing its work: "cvs [update aborted]: connect to … failed".
 const abortedMarker = " aborted]"
+
+// serverRefusalRe matches what a cvs server answers when the root the
+// client names is not a repository there, with the reason on the next
+// line. Seen with cvs 1.12.13 through :fork:, exit 1, for update,
+// -n update and status alike:
+//
+//	Cannot access /srv/cvsroot/CVSROOT
+//	No such file or directory
+//
+// Anchored to a whole line ending in /CVSROOT so that a file name in
+// cvs's output cannot match.
+var serverRefusalRe = regexp.MustCompile(`(?m)^(Cannot access \S.*/CVSROOT)[ \t]*\r?\n?(.*)$`)
 
 // lastLine returns the last non-empty line of s, trimmed.
 func lastLine(s string) string {

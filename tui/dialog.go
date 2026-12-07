@@ -1375,18 +1375,45 @@ func (m DialogModel) viewInTheWay() string {
 		b.WriteString("from being pulled.\n\n")
 	} else {
 		fmt.Fprintf(&b, "%d local files block the server versions:\n\n", len(m.files))
-		for _, f := range m.files {
+		inner := dialogBoxWidth(m.width) - 4
+		shown, more := inTheWayListing(m.files, m.height-inTheWayFixedLines, inner-2)
+		for _, f := range shown {
 			b.WriteString("  " + f + "\n")
+		}
+		if more > 0 {
+			fmt.Fprintf(&b, "  … and %d more\n", more)
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("Pick an action — applies to all listed files:\n\n")
-	b.WriteString("  [m] Move aside  → rename to <name>.moved-by-lazycvs,\n")
-	b.WriteString("                    then re-update so the server version comes down\n")
-	b.WriteString("  [d] Delete      → remove the local file, then re-update\n")
-	b.WriteString("  [k] Keep        → leave local files alone, server version stays out\n\n")
+	// One line each, short enough for the box: the choices must stay
+	// on screen however long the list above is.
+	b.WriteString("For all of them:\n")
+	b.WriteString("  m  move aside as <name>.moved-by-lazycvs, fetch\n")
+	b.WriteString("  d  delete the local file, then fetch\n")
+	b.WriteString("  k  keep the local file, server version stays out\n\n")
 	b.WriteString(helpStyle.Render("m/d/k:choose  esc:keep (cancel)"))
 	return b.String()
+}
+
+// inTheWayFixedLines is what the in-the-way dialog needs besides its
+// file list: border and padding (4), title and blank (2), headline and
+// blank (2), the "… more" line (1), blank (1), the four choice lines
+// (4), blank (1), help (1).
+const inTheWayFixedLines = 16
+
+// inTheWayListing picks the files the in-the-way dialog names: as many
+// as fit into room lines (at least one), each cut to width cells with
+// its end kept — the file name tells more than the leading directory.
+// more is the number of files left out.
+func inTheWayListing(files []string, room, width int) (shown []string, more int) {
+	n := max(1, min(room, len(files)))
+	for _, f := range files[:n] {
+		if w := ansi.StringWidth(f); w > width && width > 1 {
+			f = "…" + ansi.TruncateLeft(f, w-width+1, "")
+		}
+		shown = append(shown, f)
+	}
+	return shown, len(files) - n
 }
 
 func (m DialogModel) viewHelp() string {

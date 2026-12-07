@@ -1,7 +1,12 @@
 package tui
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/kmax-tech/lazycvs/config"
 	"github.com/kmax-tech/lazycvs/cvs"
@@ -83,5 +88,72 @@ func TestDirPrefixAndPathUnder(t *testing.T) {
 		if got := pathUnder(c.dir, c.path); got != c.want {
 			t.Errorf("pathUnder(%q, %q) = %v, want %v", c.dir, c.path, got, c.want)
 		}
+	}
+}
+
+// The in-the-way question must show its choices however many files are
+// blocked. With 68 files in a 21-row panel the list pushed m/d/k below
+// the edge of the screen (seen in conspectus, 2026-12-07).
+func TestInTheWayDialogKeepsItsChoicesVisible(t *testing.T) {
+	var files []string
+	for i := 0; i < 68; i++ {
+		files = append(files, fmt.Sprintf("bibliographies-by-field/a-rather-long-file-name-number-%02d-lit.bib", i))
+	}
+	for _, height := range []int{21, 30, 60} {
+		d := NewDialogModel()
+		d.width, d.height = 120, height
+		d.OpenInTheWay(files)
+		view := d.View()
+		lines := strings.Split(view, "\n")
+		if len(lines) > height {
+			t.Errorf("height %d: the dialog is %d lines tall", height, len(lines))
+		}
+		for _, want := range []string{"68 local files", "move aside", "delete", "keep", "m/d/k"} {
+			if !strings.Contains(view, want) {
+				t.Errorf("height %d: the dialog does not show %q", height, want)
+			}
+		}
+		if !strings.Contains(view, "more") {
+			t.Errorf("height %d: 68 files listed without saying how many are left out", height)
+		}
+	}
+	// A short list is shown whole, each file by its name.
+	d := NewDialogModel()
+	d.width, d.height = 120, 40
+	d.OpenInTheWay([]string{"sub/a.txt", "sub/b.txt"})
+	if view := d.View(); !strings.Contains(view, "sub/a.txt") || !strings.Contains(view, "sub/b.txt") || strings.Contains(view, "more") {
+		t.Errorf("two files: want both named and nothing left out:\n%s", view)
+	}
+}
+
+// An update that fetched what it could and was held back only by local
+// files in the way has not failed: cvs exits 1 for it, and lazycvs
+// answers with the in-the-way question. It used to count as a failed
+// update — outside a review the question did not even open.
+func TestUpdateHeldBackByFilesInTheWayIsNotAFailure(t *testing.T) {
+	app := newListingTestApp(t)
+	fake := filepath.Join(t.TempDir(), "cvs")
+	script := "#!/bin/sh\necho 'U top.txt'\necho \"cvs update: move away 'sub/direct.txt'; it is in the way\" >&2\necho 'C sub/direct.txt'\nexit 1\n"
+	if err := os.WriteFile(fake, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	app.exec.CVSBin = fake
+	app.exec.Timeout = 10 * time.Second
+	msg := updatePathsCmd(app.exec, []string{"."})().(updateDoneMsg)
+	if len(msg.inTheWay) != 1 || msg.inTheWay[0] != "sub/direct.txt" {
+		t.Fatalf("inTheWay = %v, want sub/direct.txt", msg.inTheWay)
+	}
+	if msg.err != nil {
+		t.Errorf("update held back by a file in the way reported as failed: %v", msg.err)
+	}
+
+	// The same exit status without a blocked file stays a failure.
+	plain := filepath.Join(t.TempDir(), "cvs")
+	if err := os.WriteFile(plain, []byte("#!/bin/sh\necho 'cvs update: something else' >&2\nexit 1\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	app.exec.CVSBin = plain
+	if msg := updatePathsCmd(app.exec, []string{"."})().(updateDoneMsg); msg.err == nil {
+		t.Error("exit 1 without a blocked file reported no failure")
 	}
 }

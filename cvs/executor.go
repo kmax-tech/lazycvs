@@ -268,7 +268,7 @@ func Failure(r *CommandResult, err error) error {
 	if r == nil {
 		return nil
 	}
-	if strings.Contains(r.Combined, abortedMarker) || strings.Contains(r.Stdout, abortedMarker) {
+	if Aborted(r) {
 		out := r.Combined
 		if out == "" {
 			out = r.Stdout
@@ -279,6 +279,12 @@ func Failure(r *CommandResult, err error) error {
 		return fmt.Errorf("cvs %s exited %d", subcommand(r.Args), r.ExitCode)
 	}
 	return nil
+}
+
+// Aborted reports whether cvs said it stopped before doing its work
+// (see abortedMarker).
+func Aborted(r *CommandResult) bool {
+	return r != nil && (strings.Contains(r.Combined, abortedMarker) || strings.Contains(r.Stdout, abortedMarker))
 }
 
 // abortedMarker is how cvs ends its message when a command stopped

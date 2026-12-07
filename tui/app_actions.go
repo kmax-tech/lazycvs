@@ -794,6 +794,17 @@ func updatePathsCmd(exec *cvs.CVSExecutor, paths []string) tea.Cmd {
 		args := append([]string{"update", "-d", "-P"}, paths...)
 		r, err := exec.Run(args...)
 		msg.err = cvs.Failure(r, err)
+		// cvs exits 1 when a local file is in the way of a server file,
+		// after fetching everything else. That is not a failed update:
+		// the handler answers it with the in-the-way question. Only the
+		// plain exit status is waved through — a start error, a timeout
+		// or an abort stays a failure.
+		heldBack := func() bool {
+			return err == nil && r != nil && r.ExitCode == 1 && !cvs.Aborted(r) && len(cvs.ParseInTheWay(r.Stderr)) > 0
+		}
+		if heldBack() {
+			msg.err = nil
+		}
 		if r != nil {
 			msg.inTheWay = cvs.ParseInTheWay(r.Stderr)
 			msg.result = cvs.ParseUpdate(r.Stdout, r.Stderr, "")

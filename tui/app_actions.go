@@ -457,24 +457,61 @@ func revertDir(exec *cvs.CVSExecutor, workDir, path string) (revertOutcome, erro
 	}
 	answered := cvs.ParseUpdate(r.Stdout, "", "")
 	outcome.fetched = entryPaths(answered.Updated)
+
+	// The files cvs answered `C`: back each one up, remove it, then
+	// fetch them all with one `cvs update` per chunk. One call per file
+	// costs about a second each against a remote server.
+	var refetch []string
 	var firstErr error
 	for _, conflicted := range answered.Conflicts {
-		if err := exec.ValidatePath(conflicted.Path); err != nil {
+		p := conflicted.Path
+		if err := exec.ValidatePath(p); err != nil {
 			return outcome, err
 		}
-		if writeBackupFile(workDir, conflicted.Path) {
-			exec.Log.LogFileOp("cp "+conflicted.Path+" "+conflicted.Path+backupSuffix+"  # pre-revert safety copy", nil)
+		abs := filepath.Join(workDir, p)
+		if writeBackupFile(workDir, p) {
+			exec.Log.LogFileOp("cp "+p+" "+p+backupSuffix+"  # pre-revert safety copy", nil)
 		}
-		if err := revertFile(exec, filepath.Join(workDir, conflicted.Path), conflicted.Path, "C"); err != nil {
+		// A file scheduled for removal needs `cvs add` first; that
+		// rare case keeps the per-file sequence (see revertOne).
+		if removed, err := entryRemoved(filepath.Dir(abs), filepath.Base(p)); err != nil || removed {
+			if err == nil {
+				err = revertFile(exec, abs, p, "C")
+			}
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			outcome.conflictsReplaced = append(outcome.conflictsReplaced, p)
+			continue
+		}
+		// Best-effort delete, as in revertFile: a file already gone is
+		// fetched all the same.
+		_ = os.Remove(abs)
+		refetch = append(refetch, p)
+	}
+	if len(refetch) > 0 {
+		exec.Log.LogFileOp(fmt.Sprintf("rm %s  # revert conflict: refetch clean copies", countLabel(len(refetch), "file")), nil)
+	}
+	for start := 0; start < len(refetch); start += refetchChunk {
+		chunk := refetch[start:min(start+refetchChunk, len(refetch))]
+		if err := cvs.Failure(exec.Run(append([]string{"update"}, chunk...)...)); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		}
-		outcome.conflictsReplaced = append(outcome.conflictsReplaced, conflicted.Path)
+		outcome.conflictsReplaced = append(outcome.conflictsReplaced, chunk...)
 	}
 	return outcome, firstErr
 }
+
+// refetchChunk is how many files one `cvs update` of revertDir names:
+// enough to make a large directory a handful of calls, small enough to
+// stay far below the limit on a command line's length.
+const refetchChunk = 200
 
 // markedBulkPrepareBackups writes a <path>.lazycvs-backup for every
 // path that's still on disk *before* the revert goroutine touches it.

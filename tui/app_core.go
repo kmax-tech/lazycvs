@@ -1600,12 +1600,15 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleConflictResolve(msg)
 
 	case forceUpdateMsg:
-		m.beginForcedRun(msg.paths)
+		tick := m.beginForcedRun(msg.paths)
 		for _, p := range msg.paths {
 			delete(m.filelist.marked, p)
 		}
 		m.markedTab.Refresh(m.filelist.marked, m.resolveFileStatus)
-		return m, m.markedBulkAction("revert", msg.paths)
+		return m, tea.Batch(m.markedBulkAction("revert", msg.paths), tick)
+
+	case reviewTickMsg:
+		return m, m.handleReviewTick()
 
 	case markedStatusMsg:
 		if m.staleRoot(msg.gen) {

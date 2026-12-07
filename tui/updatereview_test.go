@@ -104,7 +104,7 @@ func TestReviewBarText(t *testing.T) {
 		{"forced, failed", updateReview{phase: reviewResult, forced: true, backups: 1, err: errors.New("cvs update exited 1"), entries: map[string]string{"a": "U"}},
 			"Server version of sub/ failed: cvs update exited 1 — 1 fetched · 1 .lazycvs-backup before that  esc:close"},
 	} {
-		if got := c.r.barText("sub/"); got != c.want {
+		if got := c.r.barText("sub/", time.Time{}); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
 		}
 	}
@@ -259,8 +259,14 @@ func TestReviewKeys(t *testing.T) {
 	if cmd == nil || app.review.phase != reviewRunning {
 		t.Fatalf("u: cmd nil %v, phase %d; want a command and reviewRunning", cmd == nil, app.review.phase)
 	}
-	if _, ok := cmd().(updateDoneMsg); !ok {
-		t.Fatalf("u produced %T, want updateDoneMsg", cmd())
+	// u returns the update together with the tick that keeps the
+	// running line alive; the update is the first of the two.
+	batch, ok := cmd().(tea.BatchMsg)
+	if !ok || len(batch) != 2 {
+		t.Fatalf("u produced %T, want the update and the tick as a batch", cmd())
+	}
+	if _, ok := batch[0]().(updateDoneMsg); !ok {
+		t.Fatalf("the first command of u is not the update")
 	}
 	runs, _ := os.ReadFile(argsFile)
 	// The second u returns the refusal banner's timer; running that

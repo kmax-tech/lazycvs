@@ -648,7 +648,7 @@ func (m App) renderKeybar() string {
 	if m.review.active() {
 		// A review replaces the action row: the keys that count now
 		// are its own, and the row says what they decide.
-		actions = truncateRow(keyStyle.Render(m.review.barText(m.targetLabel(m.review.target))), m.width)
+		actions = truncateRow(keyStyle.Render(m.review.barText(m.targetLabel(m.review.target), time.Now())), m.width)
 	}
 	return " " + nav + "\n " + actions
 }

@@ -157,3 +157,80 @@ func TestUpdateHeldBackByFilesInTheWayIsNotAFailure(t *testing.T) {
 		t.Error("exit 1 without a blocked file reported no failure")
 	}
 }
+
+// A force update of a directory fetches all its conflicted files with
+// one cvs call, not one call per file: against a remote server each
+// call costs about a second, and 68 files took over a minute (seen in
+// conspectus, 2026-12-07).
+func TestRevertDirFetchesConflictedFilesInOneCall(t *testing.T) {
+	app := newListingTestApp(t)
+	root := app.exec.WorkDir
+	calls := filepath.Join(t.TempDir(), "calls")
+	fake := filepath.Join(t.TempDir(), "cvs")
+	// The first call is `update -C …` and names three conflicted files;
+	// every later call succeeds silently.
+	script := "#!/bin/sh\necho \"$@\" >> '" + calls + "'\n" +
+		"case \"$*\" in *-C*) echo 'C sub/direct.txt'; echo 'C sub/deep/modified.txt'; echo 'C top.txt'; exit 1;; esac\nexit 0\n"
+	if err := os.WriteFile(fake, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	app.exec.CVSBin = fake
+	app.exec.Timeout = 10 * time.Second
+
+	outcome, err := revertDir(app.exec, root, ".")
+	if err != nil {
+		t.Fatalf("revertDir: %v", err)
+	}
+	if len(outcome.conflictsReplaced) != 3 {
+		t.Errorf("conflictsReplaced = %v, want the three files", outcome.conflictsReplaced)
+	}
+	got, _ := os.ReadFile(calls)
+	lines := strings.Split(strings.TrimSpace(string(got)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("cvs ran %d times, want 2 (update -C, then one update for all conflicted files):\n%s", len(lines), got)
+	}
+	for _, f := range []string{"sub/direct.txt", "sub/deep/modified.txt", "top.txt"} {
+		if !strings.Contains(lines[1], f) {
+			t.Errorf("the second call %q does not fetch %s", lines[1], f)
+		}
+		if _, err := os.Stat(filepath.Join(root, f+backupSuffix)); err != nil {
+			t.Errorf("no backup for %s: %v", f, err)
+		}
+	}
+}
+
+// While an update or force update runs, the review says for how long,
+// and a tick keeps the console and that number moving; a force update
+// of a directory started with the plain U key gets the same line.
+func TestRunningReviewShowsProgress(t *testing.T) {
+	start := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	r := updateReview{phase: reviewRunning, started: start}
+	if got := r.barText("sub/", start.Add(12*time.Second)); got != "Updating sub/… 12 s" {
+		t.Errorf("running bar = %q", got)
+	}
+	r.forced = true
+	if got := r.barText("sub/", start.Add(75*time.Second)); got != "Fetching the server version of sub/… 75 s" {
+		t.Errorf("forced running bar = %q", got)
+	}
+
+	app, _ := reviewTestApp(t)
+	app.closeReview()
+	if _, cmd := app.Update(reviewTickMsg{}); cmd != nil {
+		t.Error("a tick without a running review schedules another tick")
+	}
+	model, _ := app.Update(forceUpdateMsg{paths: []string{"sub"}})
+	running := model.(App)
+	if running.review.phase != reviewRunning || !running.review.forced || running.review.target != "sub" || running.review.started.IsZero() {
+		t.Fatalf("U on a directory, confirmed: review %+v, want it running, forced, on sub, with a start time", running.review)
+	}
+	if _, cmd := running.Update(reviewTickMsg{}); cmd == nil {
+		t.Error("a tick during a running review does not schedule the next one")
+	}
+	// A force update of files only is not a review.
+	app2, _ := reviewTestApp(t)
+	app2.closeReview()
+	model, _ = app2.Update(forceUpdateMsg{paths: []string{"top.txt"}})
+	if model.(App).review.active() {
+		t.Error("a force update of a single file opened a review")
+	}
+}

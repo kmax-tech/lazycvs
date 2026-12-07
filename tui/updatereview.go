@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
@@ -59,6 +60,9 @@ type updateReview struct {
 	// each kept as <file>.lazycvs-backup.
 	forced  bool
 	backups int
+	// started is when the run began (phase reviewRunning), for the
+	// elapsed time in the bar.
+	started time.Time
 	// viewBefore is the file pane's view mode from before the review,
 	// put back when it closes.
 	viewBefore FileViewMode
@@ -177,9 +181,10 @@ func joinCounts(parts ...countPart) string {
 
 // barText is the key bar's second line during a review: what is being
 // asked or what happened, then the keys that answer it. label is the
-// target's display name. The keys are the ones the action has
+// target's display name; now is for the elapsed time of a running
+// update. The keys are the ones the action has
 // everywhere: u update, U force update.
-func (r updateReview) barText(label string) string {
+func (r updateReview) barText(label string, now time.Time) string {
 	c := countEntries(r.entries)
 	switch r.phase {
 	case reviewAsking:
@@ -194,7 +199,14 @@ func (r updateReview) barText(label string) string {
 		}
 		return text + "  esc:cancel"
 	case reviewRunning:
-		return "Updating " + label + "…"
+		text := "Updating " + label + "…"
+		if r.forced {
+			text = "Fetching the server version of " + label + "…"
+		}
+		if !r.started.IsZero() {
+			text += fmt.Sprintf(" %d s", int(now.Sub(r.started).Seconds()))
+		}
+		return text
 	case reviewResult:
 		done := joinCounts(
 			countPart{c.fetched, "fetched"}, countPart{c.modified, "kept"},
@@ -379,10 +391,50 @@ func (r updateReview) takesRerun(paths []string) bool {
 // beginForcedRun is the confirmed "server wins" for paths. When it
 // was asked out of this review's preview, the review waits for its
 // outcome; a force update of anything else leaves the review alone.
-func (m *App) beginForcedRun(paths []string) {
-	if m.review.phase == reviewPreview && len(paths) == 1 && paths[0] == m.review.target {
-		m.review.phase = reviewRunning
+//
+// A force update of one directory asked with the plain `U` key, with
+// no review open, starts one in the running phase: it can take a
+// while, and its outcome is listed in the review anyway.
+// Returns the tick that keeps the running line alive, or nil.
+func (m *App) beginForcedRun(paths []string) tea.Cmd {
+	if len(paths) != 1 {
+		return nil
 	}
+	target := paths[0]
+	switch {
+	case m.review.phase == reviewPreview && target == m.review.target:
+		m.review.phase = reviewRunning
+		m.review.forced = true
+		m.review.started = time.Now()
+	case !m.review.active() && m.isDirectory(target):
+		m.showReview(updateReview{phase: reviewRunning, target: target, forced: true, started: time.Now()})
+	default:
+		return nil
+	}
+	return reviewTick()
+}
+
+// isDirectory reports whether the path, relative to the working copy,
+// is a directory on disk. Side effects: reads the filesystem.
+func (m *App) isDirectory(path string) bool {
+	info, err := os.Stat(filepath.Join(m.exec.WorkDir, path))
+	return err == nil && info.IsDir()
+}
+
+// reviewTick schedules the next reviewTickMsg.
+func reviewTick() tea.Cmd {
+	return tea.Tick(time.Second, func(time.Time) tea.Msg { return reviewTickMsg{} })
+}
+
+// handleReviewTick keeps a running review alive on screen: the console
+// shows the commands finished so far, and being redrawn advances the
+// elapsed time in the bar. The ticks stop with the run.
+func (m *App) handleReviewTick() tea.Cmd {
+	if m.review.phase != reviewRunning {
+		return nil
+	}
+	m.console.refreshContent()
+	return reviewTick()
 }
 
 // dropReview forgets the review without rebuilding the file pane — for
@@ -398,7 +450,8 @@ func (m *App) dropReview() {
 // runReviewedUpdate is `u` in the preview: the update of the target.
 func (m *App) runReviewedUpdate() tea.Cmd {
 	m.review.phase = reviewRunning
-	return updatePathsCmd(m.exec, []string{m.review.target})
+	m.review.started = time.Now()
+	return tea.Batch(updatePathsCmd(m.exec, []string{m.review.target}), reviewTick())
 }
 
 // finishReviewedUpdate takes the outcome of an update that ran from a
@@ -584,3 +637,6 @@ func dryRunCodes(dry *cvs.UpdateResult) map[string]string {
 	}
 	return codes
 }
+
+// reviewTickMsg arrives once a second while a review's run is going.
+type reviewTickMsg struct{}

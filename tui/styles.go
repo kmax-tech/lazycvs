@@ -56,7 +56,7 @@ func statusColor(status string) lipgloss.TerminalColor {
 		return colorMod
 	case "C":
 		return colorConflict
-	case "U", "P":
+	case "U", "P", fetchedMark:
 		return colorUpdated
 	case "?":
 		return colorUntracked

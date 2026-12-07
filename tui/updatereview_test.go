@@ -216,8 +216,10 @@ func TestReviewHoldsTheFilePane(t *testing.T) {
 	if app.filesTitleWord() != "Done, this was updated" {
 		t.Errorf("result title = %q, want it to say the update is done", app.filesTitleWord())
 	}
-	if got := listedPaths(app); got != "sub/direct.txt:U" {
-		t.Errorf("result lists %q, want the fetched file", got)
+	// In the result a fetched file carries ✓, not U: U means "newer on
+	// the server, not fetched yet" everywhere else.
+	if got := listedPaths(app); got != "sub/direct.txt:✓" {
+		t.Errorf("result lists %q, want the fetched file marked ✓", got)
 	}
 
 	app.filelist.changedOnly = false

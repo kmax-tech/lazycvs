@@ -88,7 +88,8 @@ not a dialog, so a large update stays readable:
   (`d`), open a file — but not change anything: marking, committing,
   removing and the tab keys are refused with a banner. The list is a
   snapshot: the result after `u` shows what really happened.
-- After the update the same view lists the outcome: fetched (`U`),
+- After the update the same view lists the outcome: fetched (`✓` — not
+  `U`, which everywhere else means "newer on the server, not fetched yet"),
   changed locally and kept (`M`), now in conflict (`C`). It stays until
   `Esc`; then the file pane is back on the directory under the tree
   cursor, in the view it had before. An update that fails part-way

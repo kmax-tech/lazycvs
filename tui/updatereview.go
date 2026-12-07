@@ -224,6 +224,20 @@ func (r updateReview) barText(label string, now time.Time) string {
 	return ""
 }
 
+// fetchedMark is how the result lists a file whose server version was
+// fetched. Not U: everywhere else U says "newer on the server, not
+// fetched yet", and the same letter for "done" read as "still to do".
+const fetchedMark = "✓"
+
+// shownCode is the code a row carries on screen for an entry's code:
+// the code itself, except for a fetched file in the result.
+func (r updateReview) shownCode(code string) string {
+	if r.phase == reviewResult && code == "U" {
+		return fetchedMark
+	}
+	return code
+}
+
 // listing builds the file pane's content for the review: the target
 // directory, its own affected files, and one group per subdirectory
 // directly below it holding the affected files anywhere under that
@@ -239,7 +253,7 @@ func (r updateReview) listing(sizeOf func(path string) (int64, bool)) (dir strin
 			continue
 		}
 		size, onDisk := sizeOf(path)
-		entry := cvs.FileEntry{Path: path, Status: code, Size: size, ServerOnly: !onDisk, IsDir: code == "+"}
+		entry := cvs.FileEntry{Path: path, Status: r.shownCode(code), Size: size, ServerOnly: !onDisk, IsDir: code == "+"}
 		rel := strings.TrimPrefix(path, prefix)
 		slash := strings.Index(rel, "/")
 		if slash < 0 {

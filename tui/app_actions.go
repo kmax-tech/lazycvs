@@ -183,35 +183,14 @@ func (m *App) toggleDirFiles(dirPath string) {
 	}
 }
 
-// markedBulkAction runs `cvs add`, `cvs update -C` (revert), or
-// `cvs update` (refresh) on the given paths. Marks follow the worklist
+// markedBulkAction runs `cvs update -C` (revert) or `cvs update`
+// (refresh) on the given paths. Marks follow the worklist
 // model: the actionDoneMsg/updateDoneMsg handlers consume them on
 // success and keep them on failure — nothing is unmarked here at
-// dispatch time. `add` keeps its marks even on success (keepMarks) so
-// the just-added files stay marked for the follow-up commit.
+// dispatch time.
 func (m *App) markedBulkAction(action string, paths []string) tea.Cmd {
 	exec := m.exec
 	switch action {
-	case "add":
-		return func() tea.Msg {
-			if err := validatePaths(exec, paths...); err != nil {
-				return actionDoneMsg{paths: paths, err: err, keepMarks: true}
-			}
-			var firstErr error
-			for _, p := range paths {
-				if err := ensureParentDirs(exec, p); err != nil && firstErr == nil {
-					firstErr = err
-				}
-				if r, err := exec.Run(addArgs(exec.WorkDir, p)...); err != nil {
-					if firstErr == nil {
-						firstErr = err
-					}
-				} else if r != nil && !r.Success && firstErr == nil {
-					firstErr = fmt.Errorf("cvs add %s exited %d", p, r.ExitCode)
-				}
-			}
-			return actionDoneMsg{paths: paths, err: firstErr, keepMarks: true}
-		}
 	case "revert":
 		// Capture per-path statuses BEFORE the goroutine: cvs needs a
 		// different sequence for C ("Unresolved Conflict") than for M.
@@ -442,12 +421,8 @@ func revertFile(exec *cvs.CVSExecutor, abs, path, status string) error {
 		return err
 	}
 	if removed {
-		r, err := exec.Run("add", path)
-		if err != nil {
+		if err := cvs.Failure(exec.Run("add", path)); err != nil {
 			return err
-		}
-		if r != nil && !r.Success {
-			return fmt.Errorf("cvs add %s exited %d", path, r.ExitCode)
 		}
 		status = "" // resurrected: a clean working copy, plain update -C below
 	}
@@ -457,23 +432,9 @@ func revertFile(exec *cvs.CVSExecutor, abs, path, status string) error {
 		if err := os.Remove(abs); err == nil {
 			exec.Log.LogFileOp("rm "+path+"  # revert conflict: refetch clean copy", nil)
 		}
-		r, err := exec.Run("update", path)
-		if err != nil {
-			return err
-		}
-		if r != nil && !r.Success {
-			return fmt.Errorf("cvs update %s exited %d", path, r.ExitCode)
-		}
-		return nil
+		return cvs.Failure(exec.Run("update", path))
 	}
-	r, err := exec.Run("update", "-C", path)
-	if err != nil {
-		return err
-	}
-	if r != nil && !r.Success {
-		return fmt.Errorf("cvs update -C %s exited %d", path, r.ExitCode)
-	}
-	return nil
+	return cvs.Failure(exec.Run("update", "-C", path))
 }
 
 // revertDir brings every file below the directory path to the server's
@@ -494,14 +455,8 @@ func revertFile(exec *cvs.CVSExecutor, abs, path, status string) error {
 func revertDir(exec *cvs.CVSExecutor, workDir, path string) (revertOutcome, error) {
 	outcome := revertOutcome{directory: true}
 	r, err := exec.Run("update", "-C", "-d", "-P", path)
-	if err != nil {
+	if err := cvs.Failure(r, err); err != nil {
 		return outcome, err
-	}
-	if strings.Contains(r.Combined, cvsAbortedMarker) {
-		return outcome, fmt.Errorf("cvs update -C %s aborted (exit %d)", path, r.ExitCode)
-	}
-	if !r.Success {
-		return outcome, fmt.Errorf("cvs update -C %s exited %d", path, r.ExitCode)
 	}
 	answered := cvs.ParseUpdate(r.Stdout, "", "")
 	outcome.fetched = entryPaths(answered.Updated)
@@ -523,12 +478,6 @@ func revertDir(exec *cvs.CVSExecutor, workDir, path string) (revertOutcome, erro
 	}
 	return outcome, firstErr
 }
-
-// cvsAbortedMarker is how cvs ends its message when a command stopped
-// before doing its work: "cvs [update aborted]: connect to … failed".
-// An exit status alone cannot tell this from "a file is in conflict"
-// (both exit 1).
-const cvsAbortedMarker = " aborted]"
 
 // markedBulkPrepareBackups writes a <path>.lazycvs-backup for every
 // path that's still on disk *before* the revert goroutine touches it.
@@ -706,7 +655,7 @@ func (m *App) loadRecentChanges(dir string, days int, background bool) tea.Cmd {
 		sinceArg := ">" + since.UTC().Format("2006-01-02 15:04") + " GMT"
 		fetchStart := time.Now()
 		r, runErr := exec.RunReadOnlyTimeout(recentFetchTimeout, "-q", "rlog", "-S", "-N", "-d", sinceArg, repoDir)
-		if e := cvs.FirstFailure(r, runErr); e != nil {
+		if e := cvs.Failure(r, runErr); e != nil {
 			out := ""
 			if r != nil {
 				out = r.Combined
@@ -847,10 +796,7 @@ func updatePathsCmd(exec *cvs.CVSExecutor, paths []string) tea.Cmd {
 		}
 		args := append([]string{"update", "-d", "-P"}, paths...)
 		r, err := exec.Run(args...)
-		if err == nil && r != nil && !r.Success {
-			err = fmt.Errorf("cvs update exited %d", r.ExitCode)
-		}
-		msg.err = err
+		msg.err = cvs.Failure(r, err)
 		if r != nil {
 			msg.inTheWay = cvs.ParseInTheWay(r.Stderr)
 			msg.result = cvs.ParseUpdate(r.Stdout, r.Stderr, "")
@@ -892,10 +838,7 @@ func (m *App) addFile(path string) tea.Cmd {
 		if err := ensureParentDirs(exec, path); err != nil {
 			return actionDoneMsg{paths: []string{path}, err: err}
 		}
-		r, err := exec.Run(addArgs(exec.WorkDir, path)...)
-		if err == nil && r != nil && !r.Success {
-			err = fmt.Errorf("cvs add %s exited %d", path, r.ExitCode)
-		}
+		err := cvs.Failure(exec.Run(addArgs(exec.WorkDir, path)...))
 		return actionDoneMsg{paths: []string{path}, err: err, keepMarks: true}
 	}
 }

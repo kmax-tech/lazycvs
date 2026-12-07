@@ -267,24 +267,11 @@ func previewUpdateCmd(exec *cvs.CVSExecutor, gen uint64, target string) tea.Cmd 
 			return msg
 		}
 		r, err := exec.RunReadOnly("-n", "-q", "update", "-d", "-P", target)
-		switch {
-		case err != nil:
-			msg.err = err
-		case strings.Contains(r.Combined, cvsAbortedMarker):
-			msg.err = fmt.Errorf("cvs aborted: %s", lastOutputLine(r.Combined))
-		case !r.Success:
-			msg.err = fmt.Errorf("cvs -n update exited %d", r.ExitCode)
-		default:
+		if msg.err = cvs.Failure(r, err); msg.err == nil {
 			msg.result = cvs.ParseUpdate(r.Stdout, r.Stderr, "")
 		}
 		return msg
 	}
-}
-
-// lastOutputLine returns the last non-empty line of s, trimmed.
-func lastOutputLine(s string) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 // previewUpdate begins the review of an update of the directory

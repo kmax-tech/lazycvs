@@ -469,12 +469,8 @@ func ensureParentDirs(exec *cvs.CVSExecutor, relPath string) error {
 		missing = append(missing, d)
 	}
 	for i := len(missing) - 1; i >= 0; i-- {
-		r, err := exec.Run("add", missing[i])
-		if err != nil {
+		if err := cvs.Failure(exec.Run("add", missing[i])); err != nil {
 			return err
-		}
-		if r != nil && !r.Success {
-			return fmt.Errorf("cvs add %s exited %d", missing[i], r.ExitCode)
 		}
 	}
 	return nil
@@ -505,7 +501,7 @@ func doCommit(exec *cvs.CVSExecutor, message string, untracked, files []string) 
 			}
 			r, err := exec.Run(addArgs(exec.WorkDir, p)...)
 			if firstErr == nil {
-				firstErr = cvs.FirstFailure(r, err)
+				firstErr = cvs.Failure(r, err)
 			}
 		}
 		// Bail before the commit step if any add failed — cvs commit
@@ -518,7 +514,7 @@ func doCommit(exec *cvs.CVSExecutor, message string, untracked, files []string) 
 		args := []string{"commit", "-m", message}
 		args = append(args, files...)
 		r, err := exec.Run(args...)
-		firstErr = cvs.FirstFailure(r, err)
+		firstErr = cvs.Failure(r, err)
 		return commitDoneMsg{files: files, message: message, err: firstErr}
 	}
 }
@@ -554,10 +550,7 @@ func doRestoreRev(exec *cvs.CVSExecutor, path, rev string) tea.Cmd {
 		if writeBackupFile(exec.WorkDir, path) {
 			exec.Log.LogFileOp("cp "+path+" "+path+backupSuffix+"  # pre-restore safety copy", nil)
 		}
-		r, err := exec.Run("update", "-C", "-r", rev, path)
-		if err == nil && r != nil && !r.Success {
-			err = fmt.Errorf("cvs update -C -r %s %s exited %d", rev, path, r.ExitCode)
-		}
+		err := cvs.Failure(exec.Run("update", "-C", "-r", rev, path))
 		return actionDoneMsg{paths: []string{path}, err: err}
 	}
 }
@@ -606,7 +599,7 @@ func doRemove(executor *cvs.CVSExecutor, paths []string, statuses map[string]str
 					args = []string{"remove", path}
 				}
 				r, runErr := executor.Run(args...)
-				err = cvs.FirstFailure(r, runErr)
+				err = cvs.Failure(r, runErr)
 			}
 			if err != nil && firstErr == nil {
 				firstErr = err

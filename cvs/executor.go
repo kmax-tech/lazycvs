@@ -250,18 +250,56 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 	return result, nil
 }
 
-// FirstFailure returns err iff the command genuinely failed — non-nil
-// err combined with either no result at all or result.Success == false.
-// The Success-false check matters because the executor promotes some
-// non-zero exits to Success=true (see isInformationalExit), and those
-// shouldn't bubble up as caller-visible failures. Callers that loop
-// running cvs commands use this to capture only the first real failure
-// without duplicating the condition at every call site.
-func FirstFailure(r *CommandResult, err error) error {
-	if err != nil && (r == nil || !r.Success) {
+// Failure is the one answer to "did this cvs run fail?" for a finished
+// Run or RunReadOnly. It returns
+//   - err, when the command could not be started or timed out;
+//   - "cvs aborted: <cvs's last line>", when cvs said it stopped before
+//     doing its work (server unreachable, no login). The exit status
+//     cannot tell this from "there are differences" — both are 1, and
+//     for diff, status, log, -n update and update -C the executor counts
+//     exit 1 as success (isInformationalExit);
+//   - "cvs <command> exited <n>", for every other exit status the
+//     executor does not count as success;
+//   - nil otherwise.
+func Failure(r *CommandResult, err error) error {
+	if err != nil {
 		return err
 	}
+	if r == nil {
+		return nil
+	}
+	if strings.Contains(r.Combined, abortedMarker) || strings.Contains(r.Stdout, abortedMarker) {
+		out := r.Combined
+		if out == "" {
+			out = r.Stdout
+		}
+		return fmt.Errorf("cvs aborted: %s", lastLine(out))
+	}
+	if !r.Success {
+		return fmt.Errorf("cvs %s exited %d", subcommand(r.Args), r.ExitCode)
+	}
 	return nil
+}
+
+// abortedMarker is how cvs ends its message when a command stopped
+// before doing its work: "cvs [update aborted]: connect to … failed".
+const abortedMarker = " aborted]"
+
+// lastLine returns the last non-empty line of s, trimmed.
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+// subcommand returns the cvs command in args: the first argument that
+// is not a flag ("-n -q update -d" → "update").
+func subcommand(args []string) string {
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			return a
+		}
+	}
+	return ""
 }
 
 // DryRunUpdate runs cvs update in dry-run mode and parses the result.

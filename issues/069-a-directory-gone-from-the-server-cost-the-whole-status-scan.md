@@ -31,6 +31,10 @@ The retry stops asking when none of the first three directories it asks answers 
 - `make check`, exit 0. `TestStatusRefreshSurvivesADirectoryGoneFromTheServer` and `TestStartupScanSurvivesADirectoryGoneFromTheServer` (`tui/status_failure_test.go`) build a real repository, delete one directory from it, and were red before the fix: `z/new.txt = "", want A`, and `scan failed: cvs aborted: cvs [status aborted]: read lock failed - giving up`.
 - The built binary in a pseudo-terminal on an unmodified `scripts/demo.py` copy: at startup the banner named `legacy/` and the tree read `wc/  7M 1C 1R 2A 1U`; after `s` it read `wc/  7M 1C 1R 2A 1U 13?`, `legacy/  ! stale`, with the banner "Status: 21 files with changes".
 
+## Through the client/server protocol
+
+Both tests also run with the working copy checked out through `:fork:` — cvs starts `cvs server` on the same machine and speaks the protocol a remote server speaks, without the network. cvs 1.12.13 behaves the same there: `cvs status` aborts at the directory with "read lock failed - giving up", `cvs -n update` skips it with "cannot open directory … skipping directory gone". Against the commit before the fix both subtests were red, with the messages above.
+
 ## Not checked
 
-Against a remote server (`:ext:`): how cvs words the failure there, and whether it aborts or only skips the directory. The fix does not depend on the wording, only on the failed call. The give-up after three failures has no test of its own.
+A server of another cvs version (1.11 words and orders some of this differently), and the transport itself (`:ext:` over ssh). The fix does not depend on the wording, only on the failed call. The give-up when none of the first three directories answers has no test of its own.

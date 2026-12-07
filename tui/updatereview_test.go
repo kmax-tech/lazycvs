@@ -213,6 +213,9 @@ func TestReviewHoldsTheFilePane(t *testing.T) {
 	// The result of the update: the fetched files are clean on disk and
 	// in statusMap, and still listed.
 	app.showReview(updateReview{phase: reviewResult, target: ".", entries: map[string]string{"sub/direct.txt": "U"}})
+	if app.filesTitleWord() != "Done, this was updated" {
+		t.Errorf("result title = %q, want it to say the update is done", app.filesTitleWord())
+	}
 	if got := listedPaths(app); got != "sub/direct.txt:U" {
 		t.Errorf("result lists %q, want the fetched file", got)
 	}

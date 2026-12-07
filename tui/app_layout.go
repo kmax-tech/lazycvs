@@ -437,8 +437,14 @@ func renderPanel(title, content string, width, height int, active bool, info str
 }
 
 // filesTitleWord names what the file pane lists: a directory's files,
-// or, during an update review, the files of the update.
+// during an update review the files of the update, and after it the
+// files it changed.
 func (m App) filesTitleWord() string {
+	if m.review.phase == reviewResult {
+		// Not the question any more: what the update did. The list
+		// looks the same as the preview, so the title has to say it.
+		return "Done, this was updated"
+	}
 	if m.review.listsFiles() {
 		return "Update"
 	}

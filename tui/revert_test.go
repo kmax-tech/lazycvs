@@ -256,3 +256,62 @@ func TestRevertOneDirectoryReportsAbortedCvs(t *testing.T) {
 		t.Errorf("revertOne(sub) with the repository gone = %v, want an \"aborted\" error", err)
 	}
 }
+
+// TestForceUpdateUndoesRemovalWithTheFileStillThere: a file scheduled
+// for removal whose working file is back on disk ("R", seen on a real
+// checkout on 2026-12-07 for nine files). `cvs add` refuses it — "should
+// be removed and is still there" — so neither r on the file nor U on
+// its directory could lift the removal. Both must end with the server's
+// content, nothing scheduled, and the local file kept as a backup.
+func TestForceUpdateUndoesRemovalWithTheFileStillThere(t *testing.T) {
+	cvsBin, repo, root, run, write := cvsSandbox(t)
+	run(root, "init")
+	imp := filepath.Join(root, "imp")
+	if err := os.MkdirAll(filepath.Join(imp, "sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(imp, "sub", "one.zip"), "server one\n")
+	write(filepath.Join(imp, "sub", "two.zip"), "server two\n")
+	run(imp, "import", "-m", "init", "mod", "vendor", "start")
+	run(root, "checkout", "-d", "wc", "mod")
+	wc := filepath.Join(root, "wc")
+	for _, f := range []string{"one.zip", "two.zip"} {
+		p := filepath.Join(wc, "sub", f)
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+		run(wc, "remove", "sub/"+f)
+		write(p, "local leftover\n") // the file is back, the removal still scheduled
+	}
+	ex := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(50))
+
+	// r on the one file.
+	if _, err := revertOne(ex, wc, "sub/one.zip", "R"); err != nil {
+		t.Fatalf("revertOne(sub/one.zip, R): %v", err)
+	}
+	// U on the directory, for the other.
+	outcome, err := revertOne(ex, wc, "sub", "")
+	if err != nil {
+		t.Fatalf("revertOne(sub): %v", err)
+	}
+	if got := strings.Join(outcome.fetched, " "); got != "sub/two.zip" {
+		t.Errorf("outcome.fetched = %q, want sub/two.zip", got)
+	}
+	for f, want := range map[string]string{"one.zip": "server one\n", "two.zip": "server two\n"} {
+		got, err := os.ReadFile(filepath.Join(wc, "sub", f))
+		if err != nil || string(got) != want {
+			t.Errorf("sub/%s = %q (%v), want the server's content", f, got, err)
+		}
+		if removed, _ := entryRemoved(filepath.Join(wc, "sub"), f); removed {
+			t.Errorf("sub/%s is still scheduled for removal", f)
+		}
+	}
+	if backup, _ := os.ReadFile(filepath.Join(wc, "sub", "two.zip"+backupSuffix)); string(backup) != "local leftover\n" {
+		t.Errorf("no backup of the local two.zip: %q", backup)
+	}
+	cmd := exec.Command(cvsBin, "-d", repo, "-n", "-q", "update")
+	cmd.Dir = wc
+	if out, _ := cmd.CombinedOutput(); strings.Contains(string(out), "R sub/") {
+		t.Errorf("removals still pending:\n%s", out)
+	}
+}

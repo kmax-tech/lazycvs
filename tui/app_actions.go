@@ -418,6 +418,13 @@ func revertFile(exec *cvs.CVSExecutor, abs, path, status string) error {
 		return err
 	}
 	if removed {
+		// `cvs add` lifts the removal only while the working file is
+		// absent; with the file back on disk it answers "should be
+		// removed and is still there". The callers have written the
+		// backup, so the leftover can go.
+		if err := os.Remove(abs); err == nil {
+			exec.Log.LogFileOp("rm "+path+"  # undo removal: cvs add needs the file gone", nil)
+		}
 		if err := cvs.Failure(exec.Run("add", path)); err != nil {
 			return err
 		}
@@ -458,11 +465,34 @@ func revertDir(exec *cvs.CVSExecutor, workDir, path string) (revertOutcome, erro
 	answered := cvs.ParseUpdate(r.Stdout, "", "")
 	outcome.fetched = entryPaths(answered.Updated)
 
+	// Files scheduled for removal: -C leaves them removed and answers
+	// `R <file>`. "Server wins" lifts the removal — the server still has
+	// the file — through the per-file sequence of revertFile.
+	var firstErr error
+	for _, line := range strings.Split(r.Stdout, "\n") {
+		p, isRemoval := strings.CutPrefix(strings.TrimSpace(line), "R ")
+		if !isRemoval {
+			continue
+		}
+		if err := exec.ValidatePath(p); err != nil {
+			return outcome, err
+		}
+		if writeBackupFile(workDir, p) {
+			exec.Log.LogFileOp("cp "+p+" "+p+backupSuffix+"  # pre-revert safety copy", nil)
+		}
+		if err := revertFile(exec, filepath.Join(workDir, p), p, "R"); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		outcome.fetched = append(outcome.fetched, p)
+	}
+
 	// The files cvs answered `C`: back each one up, remove it, then
 	// fetch them all with one `cvs update` per chunk. One call per file
 	// costs about a second each against a remote server.
 	var refetch []string
-	var firstErr error
 	for _, conflicted := range answered.Conflicts {
 		p := conflicted.Path
 		if err := exec.ValidatePath(p); err != nil {

@@ -150,7 +150,7 @@ The tab bar's right side carries the context: module, the sticky tag of the dire
 | `Ctrl-y` | copy absolute path to clipboard |
 | `i` | add to `.cvsignore` |
 | `d` | show your changes to this file in the pane beside it (`d` again closes) |
-| `u` | `cvs update` |
+| `u` | `cvs update`; on a directory it lists the changes first and asks |
 
 The keybar's second line lists the keys that apply to the row under the cursor — `a`/`i` on an untracked file, `M` on a conflict, nothing that would be a no-op — and leads with `3 marked ▸` when a worklist exists. Keys that do not fit are counted (`+7 (?)`), never cut. `?` opens the help overlay — at the section for wherever you are, with `/` to filter it by key or description — carrying the full keymap and the three rules it follows:
 

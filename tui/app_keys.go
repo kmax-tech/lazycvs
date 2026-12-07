@@ -253,9 +253,6 @@ func (m *App) handleGlobalKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 				m.setProgress(fmt.Sprintf("⟳ Updating %s…", countLabel(len(paths), "file")))
 				return m.doUpdatePaths(paths), true
 			}
-			if target := m.selectedTarget(); target != "" {
-				m.setProgress(fmt.Sprintf("⟳ Updating %s…", target))
-			}
 			return m.doUpdateSelected(), true
 		}
 		if m.activeTab == TabMarked {

@@ -556,8 +556,8 @@ func doRevert(exec *cvs.CVSExecutor, path, status string) tea.Cmd {
 		if writeBackupFile(exec.WorkDir, path) {
 			exec.Log.LogFileOp("cp "+path+" "+path+backupSuffix+"  # pre-revert safety copy", nil)
 		}
-		err := revertOne(exec, exec.WorkDir, path, status)
-		return actionDoneMsg{paths: []string{path}, err: err}
+		outcome, err := revertOne(exec, exec.WorkDir, path, status)
+		return actionDoneMsg{paths: []string{path}, err: err, reverted: outcome}
 	}
 }
 

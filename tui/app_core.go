@@ -187,10 +187,14 @@ type updateDoneMsg struct {
 // the user can fix the problem and retry with the same selection.
 // keepMarks opts out — set by `add`, which is a preparation step for
 // commit and must leave the worklist in place.
+//
+// reverted is what a force update did below a directory; the handler
+// lists it in a notice (empty for every other action).
 type actionDoneMsg struct {
 	paths     []string
 	err       error
 	keepMarks bool
+	reverted  revertOutcome
 }
 
 // notifyAfter schedules a notificationExpiredMsg after d.
@@ -1198,8 +1202,19 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.markedTab.Refresh(m.filelist.marked, m.resolveFileStatus)
 		}
+		// A force update of a directory says what it replaced, as the
+		// update does after its preview.
+		var notifyCmd tea.Cmd
+		if msg.reverted.directory {
+			label := m.targetLabel(msg.paths[0])
+			if text := forceUpdateReportText(msg.reverted); text != "" {
+				m.dialog.OpenNotice("Force update of "+label, text)
+			} else {
+				notifyCmd = m.setResult("✓ "+label+" already matched the server: nothing replaced", true)
+			}
+		}
 		invalidateCmd := m.invalidateHistoryCache(msg.paths)
-		return m, tea.Batch(m.refreshStatusForPaths(msg.paths), invalidateCmd)
+		return m, tea.Batch(notifyCmd, m.refreshStatusForPaths(msg.paths), invalidateCmd)
 
 	case commitDoneMsg:
 		var notifyCmd tea.Cmd
@@ -1406,8 +1421,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case startActionMsg:
 		switch m.startAction {
 		case StartActionUpdate:
-			m.setProgress("⟳ Asking the server what an update of " + m.targetLabel(m.startTarget) + " would change…")
-			return m, previewUpdateCmd(m.exec, m.rootGen, m.startTarget)
+			return m, m.previewUpdate(m.startTarget)
 		case StartActionForceUpdate:
 			m.dialog.OpenForceUpdate([]string{m.startTarget})
 		}

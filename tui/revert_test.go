@@ -70,7 +70,7 @@ func TestRevertOneUndoesRemove(t *testing.T) {
 		{"r.txt", "R", "r1\n"},
 		{"c.txt", "C", "c1\nc2\n"},
 	} {
-		if err := revertOne(ex, wc, c.path, c.status); err != nil {
+		if _, err := revertOne(ex, wc, c.path, c.status); err != nil {
 			t.Fatalf("revertOne(%s, %s): %v", c.path, c.status, err)
 		}
 		got, err := os.ReadFile(filepath.Join(wc, c.path))
@@ -178,8 +178,18 @@ func TestRevertOneDirectoryReplacesConflictedFiles(t *testing.T) {
 	}
 
 	ex := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(50))
-	if err := revertOne(ex, wc, "sub", ""); err != nil {
+	outcome, err := revertOne(ex, wc, "sub", "")
+	if err != nil {
 		t.Fatalf("revertOne(sub): %v", err)
+	}
+	wantReport := "Fetched from the server (2):\n" +
+		"  U sub/modified.txt\n" +
+		"  U sub/newdir/n.txt\n" +
+		"\n" +
+		"Conflict replaced, copy in .lazycvs-backup (1):\n" +
+		"  C sub/conflict.txt"
+	if got := forceUpdateReportText(outcome); got != wantReport {
+		t.Errorf("report =\n%s\nwant\n%s", got, wantReport)
 	}
 
 	for path, want := range map[string]string{
@@ -236,7 +246,7 @@ func TestRevertOneDirectoryReportsAbortedCvs(t *testing.T) {
 
 	wc := filepath.Join(root, "wc")
 	ex := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(50))
-	err := revertOne(ex, wc, "sub", "")
+	_, err := revertOne(ex, wc, "sub", "")
 	if err == nil || !strings.Contains(err.Error(), "aborted") {
 		t.Errorf("revertOne(sub) with the repository gone = %v, want an \"aborted\" error", err)
 	}

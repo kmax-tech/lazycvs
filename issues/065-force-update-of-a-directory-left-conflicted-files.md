@@ -38,3 +38,10 @@ conflict, an aborted cvs is recognised by its message
 Tests against a real local repository:
 `TestRevertOneDirectoryReplacesConflictedFiles`,
 `TestRevertOneDirectoryReportsAbortedCvs` (`tui/revert_test.go`).
+
+## Follow-up, 2026-12-07
+
+A force update of a directory now ends with a notice naming the files it
+replaced: the ones cvs fetched and the conflicted ones that got a
+`.lazycvs-backup`. `revertOne` returns them as a `revertOutcome`; a
+directory that already matched the server gets a banner instead.

@@ -94,7 +94,8 @@ CVS
 ───
   s           status refresh (dry-run + scan,
               parallel)
-  u           update (cvs update -d -P)
+  u           update (cvs update -d -P); a
+              directory asks first
   U           force update (cvs update -C —
               overwrite!)
   H           recent repo changes for dir + subdirs

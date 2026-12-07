@@ -13,8 +13,9 @@ import (
 // offer "update this directory" as one keypress and still leave every
 // cvs decision to lazycvs:
 //
-//	update        dry run for the path, then the update-preview dialog:
-//	              the files an update would touch and the choice
+//	update        what the `u` key does on a directory: dry run for the
+//	              path, then the update-preview dialog with the files
+//	              an update would touch and the choice
 //	              update / server wins / cancel
 //	force-update  the force-update confirmation for the path (the `U` key)
 type StartAction string
@@ -47,6 +48,16 @@ func (m App) WithStartAction(action StartAction, target string) App {
 	m.startAction = action
 	m.startTarget = target
 	return m
+}
+
+// previewUpdate begins the update of the directory target: it shows
+// the "asking the server" progress line and returns the dry run, whose
+// updatePreviewMsg opens the update-preview dialog. One entry for the
+// `u` key on a directory and for `-action update`.
+// Side effects: sets the progress banner.
+func (m *App) previewUpdate(target string) tea.Cmd {
+	m.setProgress("⟳ Asking the server what an update of " + m.targetLabel(target) + " would change…")
+	return previewUpdateCmd(m.exec, m.rootGen, target)
 }
 
 // startActionMsg is sent once from Init when a start action is set.

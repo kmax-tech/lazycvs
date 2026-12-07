@@ -499,3 +499,51 @@ func TestUpdateTargetsTheCursorFile(t *testing.T) {
 		t.Errorf("cvs received %v, want the last argument to be %s", args, file.Path)
 	}
 }
+
+// u on a directory must ask the server first and show what the update
+// would change, the same dialog `-action update` opens; it used to run
+// the update at once. A recording stand-in for cvs shows the dry run.
+func TestUpdateOnDirectoryPreviewsFirst(t *testing.T) {
+	app := newListingTestApp(t)
+	root := app.exec.WorkDir
+	argsFile := filepath.Join(t.TempDir(), "args")
+	fake := filepath.Join(t.TempDir(), "cvs")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + argsFile + "'\n"
+	if err := os.WriteFile(fake, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	app.exec.CVSBin = fake
+	app.exec.Timeout = 10 * time.Second // the fixture's zero timeout expires before the process starts
+	app.tree = NewTreeModel(root)
+	app.tree, _ = app.tree.Update(treeLoadedMsg{nodes: scanDir(root, ".")})
+	app.markedTab = NewMarkedTabModel()
+	app.activeTab = TabTree
+	app.updateFileListForDir(".")
+	app.focus = PanelLeft
+
+	node := app.tree.SelectedNode()
+	if node == nil {
+		t.Fatal("fixture: no tree row selected")
+	}
+	cmd, handled := app.handleGlobalKey(runeKey("u"))
+	if !handled || cmd == nil {
+		t.Fatalf("u: handled=%v cmd=%v, want a command", handled, cmd != nil)
+	}
+	msg, ok := cmd().(updatePreviewMsg)
+	if !ok {
+		t.Fatalf("u on directory %s produced %T, want updatePreviewMsg", node.Path, cmd())
+	}
+	if msg.err != nil {
+		t.Fatalf("stand-in cvs failed: %v", msg.err)
+	}
+	if msg.target != node.Path {
+		t.Errorf("preview target = %q, want %q", msg.target, node.Path)
+	}
+	got, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatalf("stand-in cvs was not run: %v", err)
+	}
+	if args := strings.Fields(string(got)); len(args) == 0 || args[0] != "-n" {
+		t.Errorf("cvs received %v, want a dry run (-n first)", args)
+	}
+}

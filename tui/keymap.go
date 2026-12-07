@@ -438,7 +438,7 @@ var keyRegistry = []keyEntry{
 		section: "CVS", helpDesc: "status refresh (dry-run + scan, parallel)"},
 	{binding: keys.Update, group: groupCVS, scope: scopeSelection, tabs: fileTabs,
 		bar: 20, barSegment: "cvs",
-		section: "CVS", helpDesc: "update (cvs update -d -P)"},
+		section: "CVS", helpDesc: "update (cvs update -d -P); a directory asks first"},
 	{binding: keys.ForceUpdate, group: groupCVS, scope: scopeSelection, tabs: fileTabs,
 		section: "CVS", helpDesc: "force update (cvs update -C — overwrite!)"},
 	{binding: keys.Recent, group: groupCVS, scope: scopeDirectory, tabs: fileTabs,

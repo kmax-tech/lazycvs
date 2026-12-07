@@ -69,13 +69,51 @@ func revertPathsCmd(exec *cvs.CVSExecutor, paths []string, statuses map[string]s
 	markedBulkPrepareBackups(exec, paths)
 	return func() tea.Msg {
 		var firstErr error
+		var outcome revertOutcome
 		for _, p := range paths {
-			if err := revertOne(exec, exec.WorkDir, p, statuses[p]); err != nil && firstErr == nil {
+			o, err := revertOne(exec, exec.WorkDir, p, statuses[p])
+			if err != nil && firstErr == nil {
 				firstErr = err
 			}
+			outcome = outcome.merged(o)
 		}
-		return actionDoneMsg{paths: paths, err: firstErr}
+		return actionDoneMsg{paths: paths, err: firstErr, reverted: outcome}
 	}
+}
+
+// revertOutcome is what a force update of a directory did to the files
+// below it, for the notice shown afterwards. A single file leaves it
+// empty: the user named that file, there is nothing to list.
+type revertOutcome struct {
+	// directory is set once a directory was reverted, so "nothing
+	// differed from the server" can be told from "only files reverted".
+	directory bool
+	// fetched are the files cvs wrote from the server: locally modified
+	// ones it overwrote (its own copy: .#<file>.<rev>) and ones that
+	// were merely out of date.
+	fetched []string
+	// conflictsReplaced are the files that held conflict markers and
+	// were fetched anew; each has a <file>.lazycvs-backup.
+	conflictsReplaced []string
+}
+
+// merged returns o extended by other.
+func (o revertOutcome) merged(other revertOutcome) revertOutcome {
+	return revertOutcome{
+		directory:         o.directory || other.directory,
+		fetched:           append(o.fetched, other.fetched...),
+		conflictsReplaced: append(o.conflictsReplaced, other.conflictsReplaced...),
+	}
+}
+
+// forceUpdateReportText renders a revertOutcome for the notice after a
+// force update of a directory. Empty when no file was replaced.
+// Headings stay under 50 characters (see updatePreviewText).
+func forceUpdateReportText(o revertOutcome) string {
+	var b strings.Builder
+	writeEntryBlock(&b, "Fetched from the server", "U", o.fetched)
+	writeEntryBlock(&b, "Conflict replaced, copy in .lazycvs-backup", "C", o.conflictsReplaced)
+	return strings.TrimRight(b.String(), "\n")
 }
 
 func (m *App) openCommitDialog() tea.Cmd {
@@ -196,25 +234,7 @@ func (m *App) markedBulkAction(action string, paths []string) tea.Cmd {
 		}
 		return revertPathsCmd(exec, paths, statuses)
 	case "update":
-		return func() tea.Msg {
-			if err := validatePaths(exec, paths...); err != nil {
-				return updateDoneMsg{paths: paths, err: err}
-			}
-			// -d adds dirs the server has and we don't, -P prunes dirs
-			// that become empty after the update. Same combo the dry-run
-			// uses; keeps the working copy clean without a follow-up
-			// stale-dir prompt.
-			args := append([]string{"update", "-d", "-P"}, paths...)
-			r, err := exec.Run(args...)
-			if err == nil && r != nil && !r.Success {
-				err = fmt.Errorf("cvs update exited %d", r.ExitCode)
-			}
-			var inTheWay []string
-			if r != nil {
-				inTheWay = cvs.ParseInTheWay(r.Stderr)
-			}
-			return updateDoneMsg{paths: paths, err: err, inTheWay: inTheWay}
-		}
+		return updatePathsCmd(exec, paths, false)
 	}
 	return nil
 }
@@ -405,9 +425,19 @@ func (m *App) restoreBackupsInSubtree(dirPath string) tea.Cmd {
 // server's current one.
 //
 // A directory goes through revertDir: the whole subtree, including the
-// files below it that are already in conflict.
-func revertOne(exec *cvs.CVSExecutor, workDir, path, status string) error {
+// files below it that are already in conflict. Only that case fills the
+// returned revertOutcome.
+func revertOne(exec *cvs.CVSExecutor, workDir, path, status string) (revertOutcome, error) {
 	abs := filepath.Join(workDir, path)
+	if info, err := os.Stat(abs); err == nil && info.IsDir() {
+		return revertDir(exec, workDir, path)
+	}
+	return revertOutcome{}, revertFile(exec, abs, path, status)
+}
+
+// revertFile is revertOne for a path that is not a directory; abs is
+// its absolute path.
+func revertFile(exec *cvs.CVSExecutor, abs, path, status string) error {
 	removed, err := entryRemoved(filepath.Dir(abs), filepath.Base(path))
 	if err != nil {
 		return err
@@ -421,9 +451,6 @@ func revertOne(exec *cvs.CVSExecutor, workDir, path, status string) error {
 			return fmt.Errorf("cvs add %s exited %d", path, r.ExitCode)
 		}
 		status = "" // resurrected: a clean working copy, plain update -C below
-	}
-	if info, err := os.Stat(abs); err == nil && info.IsDir() {
-		return revertDir(exec, workDir, path)
 	}
 	if status == "C" {
 		// Best-effort delete: if the file is already gone the next
@@ -462,33 +489,40 @@ func revertOne(exec *cvs.CVSExecutor, workDir, path, status string) error {
 // every modified file -C overwrites; the conflicted files get
 // <file>.lazycvs-backup here, before they are removed and fetched anew.
 //
-// Returns an error when cvs aborted (server unreachable, no login) or a
-// conflicted file could not be fetched; the first such error wins and
-// the remaining files are still tried.
-func revertDir(exec *cvs.CVSExecutor, workDir, path string) error {
+// Returns what it replaced, and an error when cvs aborted (server
+// unreachable, no login) or a conflicted file could not be fetched; the
+// first such error wins and the remaining files are still tried.
+func revertDir(exec *cvs.CVSExecutor, workDir, path string) (revertOutcome, error) {
+	outcome := revertOutcome{directory: true}
 	r, err := exec.Run("update", "-C", "-d", "-P", path)
 	if err != nil {
-		return err
+		return outcome, err
 	}
 	if strings.Contains(r.Combined, cvsAbortedMarker) {
-		return fmt.Errorf("cvs update -C %s aborted (exit %d)", path, r.ExitCode)
+		return outcome, fmt.Errorf("cvs update -C %s aborted (exit %d)", path, r.ExitCode)
 	}
 	if !r.Success {
-		return fmt.Errorf("cvs update -C %s exited %d", path, r.ExitCode)
+		return outcome, fmt.Errorf("cvs update -C %s exited %d", path, r.ExitCode)
 	}
+	answered := cvs.ParseUpdate(r.Stdout, "", "")
+	outcome.fetched = entryPaths(answered.Updated)
 	var firstErr error
-	for _, conflicted := range cvs.ParseUpdate(r.Stdout, "", "").Conflicts {
+	for _, conflicted := range answered.Conflicts {
 		if err := exec.ValidatePath(conflicted.Path); err != nil {
-			return err
+			return outcome, err
 		}
 		if writeBackupFile(workDir, conflicted.Path) {
 			exec.Log.LogFileOp("cp "+conflicted.Path+" "+conflicted.Path+backupSuffix+"  # pre-revert safety copy", nil)
 		}
-		if err := revertOne(exec, workDir, conflicted.Path, "C"); err != nil && firstErr == nil {
-			firstErr = err
+		if err := revertFile(exec, filepath.Join(workDir, conflicted.Path), conflicted.Path, "C"); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
+		outcome.conflictsReplaced = append(outcome.conflictsReplaced, conflicted.Path)
 	}
-	return firstErr
+	return outcome, firstErr
 }
 
 // cvsAbortedMarker is how cvs ends its message when a command stopped
@@ -801,7 +835,11 @@ func (m *App) doUpdatePaths(paths []string) tea.Cmd {
 
 // updatePathsCmd runs `cvs update -d -P` on paths and returns an
 // updateDoneMsg with the error, the in-the-way paths and the parsed
-// output; report is passed through (see updateDoneMsg).
+// output; report is passed through (see updateDoneMsg). Every update
+// the TUI runs goes through here. -d adds directories the server has
+// and the working copy lacks, -P prunes the ones the update leaves
+// empty: the same pair the dry run uses, so the preview and the update
+// agree.
 func updatePathsCmd(exec *cvs.CVSExecutor, paths []string, report bool) tea.Cmd {
 	return func() tea.Msg {
 		msg := updateDoneMsg{paths: paths, report: report}
@@ -823,31 +861,28 @@ func updatePathsCmd(exec *cvs.CVSExecutor, paths []string, report bool) tea.Cmd 
 	}
 }
 
-// doUpdateSelected runs cvs update on the row under the cursor
+// doUpdateSelected is the `u` key on the row under the cursor
 // (selectedTarget): the file when the file pane has the focus, else the
 // tree's directory — the same target U force-updates and the progress
 // line names. It used to take the tree's directory even with the cursor
 // on a file, so u pulled a whole directory while announcing one file.
-// With nothing selected, falls back to a silent status refresh (no
-// banner).
+//
+// A file is updated at once. A directory goes through the preview
+// first (previewUpdate): an update of a directory can touch any number
+// of files, so the user sees the list and confirms, exactly as after
+// `-action update`. With nothing selected, falls back to a silent
+// status refresh (no banner).
 func (m *App) doUpdateSelected() tea.Cmd {
 	target := m.selectedTarget()
 	if target == "" {
 		m.statusEpoch++
 		return backgroundDirScan(m.exec, m.statusEpoch, m.rootGen, "")
 	}
-	exec := m.exec
-	return func() tea.Msg {
-		r, err := exec.Run("update", "-d", "-P", target)
-		if err == nil && r != nil && !r.Success {
-			err = fmt.Errorf("cvs update exited %d", r.ExitCode)
-		}
-		var inTheWay []string
-		if r != nil {
-			inTheWay = cvs.ParseInTheWay(r.Stderr)
-		}
-		return updateDoneMsg{paths: []string{target}, err: err, inTheWay: inTheWay}
+	if info, err := os.Stat(filepath.Join(m.exec.WorkDir, target)); err == nil && info.IsDir() {
+		return m.previewUpdate(target)
 	}
+	m.setProgress(fmt.Sprintf("⟳ Updating %s…", target))
+	return updatePathsCmd(m.exec, []string{target}, false)
 }
 
 func (m *App) addFile(path string) tea.Cmd {

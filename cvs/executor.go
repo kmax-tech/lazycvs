@@ -260,6 +260,9 @@ func (e *CVSExecutor) run(stop <-chan struct{}, stdout *bytes.Buffer, timeout ti
 //     cannot tell this from "there are differences" — both are 1, and
 //     for diff, status, log, -n update and update -C the executor counts
 //     exit 1 as success (isInformationalExit);
+//   - "cvs <command> failed: <the output>", when a status or dry-run
+//     update ended with exit 1 and nothing in its output is cvs
+//     reporting on its work (see unexplainedExit);
 //   - "cvs <command> exited <n>", for every other exit status the
 //     executor does not count as success;
 //   - nil otherwise.
@@ -273,11 +276,73 @@ func Failure(r *CommandResult, err error) error {
 	if reason, aborted := abortReason(r); aborted {
 		return fmt.Errorf("cvs aborted: %s", reason)
 	}
+	if said, unexplained := unexplainedExit(r); unexplained {
+		return fmt.Errorf("cvs %s failed: %s", subcommand(r.Args), said)
+	}
 	if !r.Success {
 		return fmt.Errorf("cvs %s exited %d", subcommand(r.Args), r.ExitCode)
 	}
 	return nil
 }
+
+// unexplainedExit reports a status or dry-run update that ended with
+// exit 1 although no line of its output is cvs reporting on its work.
+// These are the two commands whose empty answer reads as "nothing has
+// changed", and whose exit 1 the executor counts as success
+// (isInformationalExit). A dry run is an update with -n anywhere among
+// its arguments, as isInformationalExit reads it. said is the output on
+// one line, shortened.
+//
+// It catches what a server says in its own words when it refuses, for
+// which no fixed wording exists — seen with cvs 1.12.13 through :fork:
+// and a server that answers only "E Fatal server error: disk full":
+//
+//	Fatal server error: disk full          (exit 1, nothing else)
+//
+// One line in cvs's own voice is enough to count the run as answered
+// (workLineRe): the rule is meant to raise no false alarm, so a refusal
+// that arrives among ordinary lines is not caught here.
+func unexplainedExit(r *CommandResult) (said string, unexplained bool) {
+	if r == nil || r.ExitCode != 1 {
+		return "", false
+	}
+	sub := subcommand(r.Args)
+	if sub != "status" && !(sub == "update" && hasFlag(r.Args, "-n")) {
+		return "", false
+	}
+	out := r.Combined
+	if out == "" {
+		out = r.Stdout
+	}
+	if workLineRe.MatchString(out) {
+		return "", false
+	}
+	var lines []string
+	for _, line := range strings.Split(out, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return "exit 1 without any output", true
+	}
+	const shown = 3
+	if len(lines) > shown {
+		lines = append(lines[:shown], "…")
+	}
+	return strings.Join(lines, " / "), true
+}
+
+// workLineRe matches a line in which cvs reports on its work for a
+// status or an update:
+//   - a message with cvs's own prefix, from the client or passed on from
+//     the server: "cvs update: …", "cvs status: …", "cvs server: …";
+//   - an update line: one status letter, a space, the path ("M a.txt",
+//     "? new.txt");
+//     any text that starts this way matches as well, and one such line
+//     is enough for the run to count as answered;
+//   - a block of cvs status: its "File: " line.
+var workLineRe = regexp.MustCompile(`(?m)^(cvs (update|status|server): |[UPMCAR?] \S|File: )`)
 
 // Aborted reports whether cvs said it stopped before doing its work
 // (see abortReason).

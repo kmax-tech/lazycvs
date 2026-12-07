@@ -186,3 +186,69 @@ func startupScanWithGoneDir(t *testing.T, access string) {
 		t.Errorf("banner = %q, want it to name the directory that gave no answer", banner)
 	}
 }
+
+// A server can refuse in any words. Each case replaces the cvs server
+// with a script (cvs starts the program named in CVS_SERVER for :fork:)
+// and asks for the status: a refusal must come back as an error, never
+// as "no file has changes" — with the server's words when it sent any,
+// with cvs's "end of file from server" when the connection just ended.
+// A server that only adds a line of its own before working must not be
+// an error: the refresh then reports f.txt as modified.
+func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		server  string // body of the script standing in for `cvs server`
+		wantErr string // part of the error; "" = the refresh must succeed and report f.txt as modified
+	}{
+		{"the server reports an error of its own",
+			`echo "E Fatal server error: disk full"; echo "error  "; cat >/dev/null`,
+			"Fatal server error: disk full"},
+		{"the connection ends before the server answers",
+			`echo "Permission denied (publickey)." >&2; exit 255`,
+			"end of file from server"},
+		{"the server program exits at once",
+			`exit 1`,
+			"end of file from server"},
+		{"the server greets, then works",
+			`echo "Welcome to the server"; exec "$REAL_CVS" "$@"`,
+			""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cvsBin, _, root, run, write := cvsSandbox(t, ":fork:")
+			run(root, "init")
+			imp := filepath.Join(root, "imp")
+			if err := os.Mkdir(imp, 0755); err != nil {
+				t.Fatal(err)
+			}
+			write(filepath.Join(imp, "f.txt"), "one\n")
+			run(imp, "import", "-m", "init", "mod", "vendor", "start")
+			run(root, "checkout", "-d", "wc", "mod")
+			wc := filepath.Join(root, "wc")
+			write(filepath.Join(wc, "f.txt"), "changed\n")
+
+			server := filepath.Join(root, "server.sh")
+			if err := os.WriteFile(server, []byte("#!/bin/sh\n"+c.server+"\n"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("REAL_CVS", cvsBin)
+			t.Setenv("CVS_SERVER", server)
+
+			msg := realCvsApp(wc, cvsBin).refreshStatusUser()().(statusRefreshedMsg)
+			if c.wantErr == "" {
+				if msg.err != nil {
+					t.Fatalf("refresh failed: %v", msg.err)
+				}
+				if m := msg.result.Modified; len(m) != 1 || m[0].Path != "f.txt" {
+					t.Errorf("modified = %+v, want f.txt alone", m)
+				}
+				return
+			}
+			if msg.err == nil {
+				t.Fatalf("refresh returned no error, result %+v", msg.result)
+			}
+			if !strings.Contains(msg.err.Error(), c.wantErr) {
+				t.Errorf("error = %q, want it to name %q", msg.err, c.wantErr)
+			}
+		})
+	}
+}

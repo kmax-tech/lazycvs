@@ -29,6 +29,21 @@ func TestFailure(t *testing.T) {
 			"cvs aborted: Cannot access /srv/cvsroot/CVSROOT: No such file or directory"},
 		{"a file named like the server's refusal", &CommandResult{Args: []string{"status"}, Success: true,
 			Combined: "File: Cannot access notes.txt\tStatus: Up-to-date\n"}, nil, ""},
+		// A server refusing in its own words (cvs 1.12.13 through :fork:,
+		// the server answering "E Fatal server error: disk full").
+		{"server refusal in words lazycvs has never seen", &CommandResult{Args: []string{"-n", "-q", "update", "-d", "-P"}, ExitCode: 1, Success: true,
+			Combined: "Fatal server error: disk full\n"}, nil,
+			"cvs update failed: Fatal server error: disk full"},
+		{"exit 1 without a word", &CommandResult{Args: []string{"status", "-l", "src"}, ExitCode: 1, Success: true}, nil,
+			"cvs status failed: exit 1 without any output"},
+		{"exit 1 with a warning in cvs's own voice", &CommandResult{Args: []string{"-n", "-q", "update"}, ExitCode: 1, Success: true,
+			Combined: "cvs update: cannot open directory /r/mod/gone: No such file or directory\n"}, nil, ""},
+		{"exit 1 with an unknown line among ordinary ones", &CommandResult{Args: []string{"-n", "-q", "update"}, ExitCode: 1, Success: true,
+			Combined: "Welcome to the server\n? new.txt\n"}, nil, ""},
+		{"unknown words at exit 0", &CommandResult{Args: []string{"status"}, Success: true,
+			Combined: "Welcome to the server\n"}, nil, ""},
+		{"diff output is not judged", &CommandResult{Args: []string{"diff", "-u", "f"}, ExitCode: 1, Success: true,
+			Combined: "Index: f\n"}, nil, ""},
 	} {
 		got := Failure(c.r, c.err)
 		switch {

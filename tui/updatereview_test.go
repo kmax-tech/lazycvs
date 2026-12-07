@@ -45,6 +45,16 @@ func TestReviewEntries(t *testing.T) {
 			t.Errorf("previewEntries[%s] = %q, want %q", p, got[p], code)
 		}
 	}
+	// A directory the dry run skipped is listed too: what lies below it
+	// is not in the dry run, and local files there can block the update.
+	dry.NewDirs = []string{"sub/skipped"}
+	withDir := previewEntries(dry)
+	if withDir["sub/skipped"] != "+" || len(withDir) != len(want)+1 {
+		t.Errorf("previewEntries with a skipped directory = %v, want it listed as +", withDir)
+	}
+	if c := countEntries(withDir); c.newDirs != 1 {
+		t.Errorf("countEntries: newDirs = %d, want 1", c.newDirs)
+	}
 	if c := countEntries(got); c != (reviewCounts{fetched: 2, modified: 1, conflicts: 1, blocked: 1}) {
 		t.Errorf("countEntries = %+v", c)
 	}
@@ -81,6 +91,8 @@ func TestReviewBarText(t *testing.T) {
 			"Update sub/ — 1 U  u:update  esc:cancel"},
 		{"preview with a blocked file", updateReview{phase: reviewPreview, entries: map[string]string{"a": "U", "x": "!"}},
 			"Update sub/ — 1 U · 1 blocked  u:update  esc:cancel"},
+		{"preview with a skipped directory", updateReview{phase: reviewPreview, entries: map[string]string{"a": "U", "d": "+"}},
+			"Update sub/ — 1 U · 1 new dir, not previewed  u:update  esc:cancel"},
 		{"running", updateReview{phase: reviewRunning, entries: entries},
 			"Updating sub/…"},
 		{"result", updateReview{phase: reviewResult, entries: entries},

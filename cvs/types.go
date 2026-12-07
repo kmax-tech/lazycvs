@@ -36,8 +36,12 @@ type UpdateResult struct {
 	Untracked []FileEntry     `json:"untracked"`
 	InTheWay  []InTheWayEntry `json:"in_the_way"`
 	StaleDirs []string        `json:"stale_dirs"`
-	Errors    []string        `json:"errors"`
-	Duration  time.Duration   `json:"duration"`
+	// NewDirs are directories a dry run skipped because it would have
+	// to create them ("New directory `x' -- ignored"). What an update
+	// does below them is not part of the dry run.
+	NewDirs  []string      `json:"new_dirs"`
+	Errors   []string      `json:"errors"`
+	Duration time.Duration `json:"duration"`
 }
 
 // StatusSummary provides aggregate counts for the dashboard.

@@ -9,7 +9,10 @@ import (
 
 var (
 	moveAwayRe = regexp.MustCompile(`move away ['` + "`" + `](.+?)['` + "`" + `]`)
-	staleRe    = regexp.MustCompile(`(?:cannot open directory|skipping directory)\s+(.+?)(?:\s*:|$)`)
+	// "cvs update: New directory `x' -- ignored": a dry run does not
+	// create directories, so it skips this one and everything below it.
+	newDirRe = regexp.MustCompile(`New directory ['` + "`" + `](.+?)['` + "`" + `] -- ignored`)
+	staleRe  = regexp.MustCompile(`(?:cannot open directory|skipping directory)\s+(.+?)(?:\s*:|$)`)
 )
 
 // ParseUpdate parses combined stdout/stderr from cvs update into an UpdateResult.
@@ -53,6 +56,13 @@ func ParseUpdate(stdout, stderr, workDir string) *UpdateResult {
 				Path:      m[1],
 				LocalPath: m[1],
 			})
+			continue
+		}
+
+		if m := newDirRe.FindStringSubmatch(line); m != nil {
+			if !containsString(result.NewDirs, m[1]) {
+				result.NewDirs = append(result.NewDirs, m[1])
+			}
 			continue
 		}
 

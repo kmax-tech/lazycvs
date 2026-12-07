@@ -32,3 +32,18 @@ func TestFailure(t *testing.T) {
 		}
 	}
 }
+
+// A dry run skips directories it would have to create and says so:
+// "New directory `x' -- ignored". The files below them are missing
+// from its answer, so the directories themselves are part of it.
+func TestParseUpdateNewDirectories(t *testing.T) {
+	out := "? bibliographies-by-field\n" +
+		"M notes.txt\n" +
+		"cvs update: New directory `bibliographies-by-field' -- ignored\n" +
+		"cvs update: New directory `sub/history' -- ignored\n" +
+		"U webis/a.bib\n"
+	r := ParseUpdate(out, out, "")
+	if len(r.NewDirs) != 2 || r.NewDirs[0] != "bibliographies-by-field" || r.NewDirs[1] != "sub/history" {
+		t.Errorf("NewDirs = %v, want the two skipped directories", r.NewDirs)
+	}
+}

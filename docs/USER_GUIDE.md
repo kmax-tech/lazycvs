@@ -68,7 +68,12 @@ not a dialog, so a large update stays readable:
 - The tree shows, per directory, how many files are affected. The file
   pane, titled "Update", lists exactly the affected files: newer on the
   server (`U`), changed locally (`M`), in conflict (`C`), blocked by a
-  local file not in CVS (`!`). It starts flat; `f` groups by directory.
+  local file not in CVS (`!`). A row marked `+` is a directory the dry
+  run skipped: cvs would have to create it ("New directory … --
+  ignored"), so what the update does below it is not previewed. If the
+  directory already exists locally — its bookkeeping in the parent's
+  `CVS/Entries` is missing — the files in it can turn out to be in the
+  way once the update runs. It starts flat; `f` groups by directory.
 - The key bar's second line asks the question:
   `Update src/ — 12 U · 3 M · 1 C  u:update  U:server wins  esc:cancel`.
   `u` runs `cvs update -d -P`. `U`, offered when files are changed

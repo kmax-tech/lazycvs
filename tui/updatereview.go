@@ -46,7 +46,9 @@ type updateReview struct {
 	target string
 	// entries maps each file the update touches to its code. In the
 	// preview: U newer on the server, M changed locally, C conflict,
-	// ! blocked by a local file not in CVS. In the result: U fetched,
+	// ! blocked by a local file not in CVS, + a directory the dry run
+	// skipped (cvs would have to create it, so what the update does
+	// below it is not previewed; local files there can block it). In the result: U fetched,
 	// M changed locally and kept, C now in conflict.
 	entries map[string]string
 	// err is why the update stopped early; entries then holds what it
@@ -83,6 +85,9 @@ func previewEntries(dry *cvs.UpdateResult) map[string]string {
 	entries := updateEntries(dry)
 	for _, f := range dry.InTheWay {
 		entries[f.Path] = "!"
+	}
+	for _, dir := range dry.NewDirs {
+		entries[dir] = "+"
 	}
 	return entries
 }
@@ -123,7 +128,7 @@ func forceEntries(o revertOutcome) map[string]string {
 // reviewCounts is how many entries carry each code, in the order the
 // bar names them.
 type reviewCounts struct {
-	fetched, modified, conflicts, blocked int
+	fetched, modified, conflicts, blocked, newDirs int
 }
 
 func countEntries(entries map[string]string) reviewCounts {
@@ -138,9 +143,19 @@ func countEntries(entries map[string]string) reviewCounts {
 			c.conflicts++
 		case "!":
 			c.blocked++
+		case "+":
+			c.newDirs++
 		}
 	}
 	return c
+}
+
+// newDirWord names n directories the dry run skipped, for the bar.
+func newDirWord(n int) string {
+	if n == 1 {
+		return "new dir, not previewed"
+	}
+	return "new dirs, not previewed"
 }
 
 // countPart is one count with the word for it ("2", "fetched").
@@ -172,7 +187,8 @@ func (r updateReview) barText(label string) string {
 	case reviewPreview:
 		text := "Update " + label + " — " + joinCounts(
 			countPart{c.fetched, "U"}, countPart{c.modified, "M"},
-			countPart{c.conflicts, "C"}, countPart{c.blocked, "blocked"}) + "  u:update"
+			countPart{c.conflicts, "C"}, countPart{c.blocked, "blocked"},
+			countPart{c.newDirs, newDirWord(c.newDirs)}) + "  u:update"
 		if r.hasLocalChanges() {
 			text += "  U:server wins"
 		}
@@ -211,7 +227,7 @@ func (r updateReview) listing(sizeOf func(path string) (int64, bool)) (dir strin
 			continue
 		}
 		size, onDisk := sizeOf(path)
-		entry := cvs.FileEntry{Path: path, Status: code, Size: size, ServerOnly: !onDisk}
+		entry := cvs.FileEntry{Path: path, Status: code, Size: size, ServerOnly: !onDisk, IsDir: code == "+"}
 		rel := strings.TrimPrefix(path, prefix)
 		slash := strings.Index(rel, "/")
 		if slash < 0 {

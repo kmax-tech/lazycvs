@@ -277,15 +277,20 @@ func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
 
 			app := realCvsApp(wc, cvsBin)
 			// A failure prints every cvs call with its exit status and
-			// its output (both streams, as the executor reads them):
-			// this test failed once without its message being kept
+			// its output — the dry run's streams apart, the others as
+			// the one pipe the executor reads them through: this test
+			// failed once without its message being kept
 			// (issues/071, "One failure without an explanation").
 			t.Cleanup(func() {
 				if !t.Failed() {
 					return
 				}
 				for _, e := range app.cmdLog.All() {
-					t.Logf("%s (exit %d)\n%s", e.Command, e.ExitCode, e.Combined)
+					if e.Split {
+						t.Logf("%s (exit %d)\nstdout:\n%s\nstderr:\n%s", e.Command, e.ExitCode, e.Stdout, e.Stderr)
+						continue
+					}
+					t.Logf("%s (exit %d)\nboth streams, one pipe:\n%s", e.Command, e.ExitCode, e.Combined)
 				}
 			})
 			msg := app.refreshStatusUser()().(statusRefreshedMsg)

@@ -369,7 +369,7 @@ func (m *App) delegateKey(msg tea.KeyMsg) tea.Cmd {
 			return m.toggleDiffView(selectedPath)
 		case key.Matches(msg, keys.EditDiff) && selectedPath != "" && !fs.IsBinary(filepath.Join(m.exec.WorkDir, selectedPath)):
 			return m.launchExternalDiffForCurrent(selectedPath)
-		case key.Matches(msg, keys.Merge) && selectedPath != "" && m.statusMap[selectedPath] == "C":
+		case key.Matches(msg, keys.Merge) && selectedPath != "" && m.resolveFileStatus(selectedPath) == "C":
 			// A real conflict outranks a revision merge: CVS's pre-merge
 			// backup gives a better LOCAL side than any snapshot, and an
 			// unresolved conflict is the more urgent thing to fix.
@@ -578,14 +578,14 @@ func (m *App) delegateKey(msg tea.KeyMsg) tea.Cmd {
 			marked := m.filelist.MarkedFiles()
 			var untracked []string
 			for _, p := range marked {
-				if m.statusMap[p] == "?" {
+				if m.resolveFileStatus(p) == "?" {
 					untracked = append(untracked, p)
 				}
 			}
 			if len(untracked) > 0 {
 				return m.markedBulkIgnore(untracked)
 			}
-			if selectedPath != "" && m.statusMap[selectedPath] == "?" {
+			if selectedPath != "" && m.resolveFileStatus(selectedPath) == "?" {
 				m.dialog.OpenIgnore(selectedPath)
 			}
 			return nil
@@ -848,7 +848,7 @@ func (m *App) openRestoreRevDialog() tea.Cmd {
 	if rev == nil || path == "" || m.history.IsWorkingCopyRow() {
 		return nil
 	}
-	status := m.statusMap[path]
+	status := m.resolveFileStatus(path)
 	switch status {
 	case "M", "C", "A":
 		m.dialog.OpenRestoreRev(path, rev.Number, status)

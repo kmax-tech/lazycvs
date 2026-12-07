@@ -1206,7 +1206,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// "Commit failed" notification doesn't tell the user what to do
 		// next. Surface the issue with a clear "press M to merge first"
 		// hint and don't dispatch.
-		blocked := m.blockedByConflict(msg.files, func(p string) string { return m.statusMap[p] })
+		blocked := m.blockedByConflict(msg.files, m.resolveFileStatus)
 		if len(blocked) > 0 {
 			noun := "file"
 			if len(blocked) > 1 {
@@ -1292,7 +1292,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case revertMsg:
 		m.setProgress(fmt.Sprintf("⟳ Reverting %s…", filepath.Base(msg.path)))
-		return m, doRevert(m.exec, msg.path, m.statusMap[msg.path])
+		return m, doRevert(m.exec, msg.path, m.resolveFileStatus(msg.path))
 
 	case revertBulkMsg:
 		// Mirror the dispatch in markedBulkAction("revert", …) but with

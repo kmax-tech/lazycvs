@@ -547,3 +547,38 @@ func TestUpdateOnDirectoryPreviewsFirst(t *testing.T) {
 		t.Errorf("cvs received %v, want a dry run (-n first)", args)
 	}
 }
+
+// i on an unknown file must open the ignore question wherever the file
+// pane shows the file as `?`. In a directory cvs does not manage yet
+// the status comes from the resolver, not from statusMap; i asked the
+// raw map and did nothing, while a (add) one line above it worked
+// (audit 2026-12-07, B5).
+func TestIgnoreWorksOnUnknownFileInNewDirectory(t *testing.T) {
+	app := newListingTestApp(t)
+	root := app.exec.WorkDir
+	if err := os.MkdirAll(filepath.Join(root, "fresh"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "fresh", "notes.txt"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	app.tree = NewTreeModel(root)
+	app.tree, _ = app.tree.Update(treeLoadedMsg{nodes: scanDir(root, ".")})
+	app.markedTab = NewMarkedTabModel()
+	app.dialog = NewDialogModel()
+	app.activeTab = TabTree
+	app.updateFileListForDir("fresh")
+	app.focus = PanelRight
+	var file *cvs.FileEntry
+	for c := 0; c < 5 && file == nil; c++ {
+		app.filelist.cursor = c
+		file = app.filelist.SelectedFile()
+	}
+	if file == nil || file.Status != "?" {
+		t.Fatalf("fixture: want fresh/notes.txt listed as ?, got %+v", file)
+	}
+	app.handleKey(runeKey("i"))
+	if app.dialog.kind != DialogIgnore {
+		t.Errorf("i on a ? file in a new directory opened dialog kind %d, want the ignore question", app.dialog.kind)
+	}
+}

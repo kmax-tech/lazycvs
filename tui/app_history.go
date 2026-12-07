@@ -58,7 +58,7 @@ const blameRev = "@blame"
 // All other states (clean, ?, U, P) leave the working copy matching
 // the base revision, so no pseudo-row is shown.
 func (m *App) workingCopyIsDirty(path string) bool {
-	switch m.statusMap[path] {
+	switch m.resolveFileStatus(path) {
 	case "M", "C", "A", "R":
 		return true
 	}

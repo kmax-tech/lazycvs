@@ -28,7 +28,10 @@ func isCVSDir(absDir string) bool {
 	return err == nil && info.IsDir()
 }
 
-// resolveFileStatus returns the CVS status code for path. If statusMap
+// resolveFileStatus returns the CVS status code for path, and is the
+// one way to ask for it: statusMap alone lacks the files cvs has not
+// been told about yet (see below), so a caller reading the map
+// directly disagrees with the file pane about them. If statusMap
 // has no entry, walks every ancestor directory from the file's
 // immediate parent up to the working-copy root, looking for a missing
 // CVS/ marker. A *single* missing marker anywhere in the chain means

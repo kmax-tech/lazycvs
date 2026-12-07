@@ -96,7 +96,7 @@ func (m App) keyContext() keyContext {
 		ctx.commitInput = m.markedTab.mode == MarkedCommit && m.markedTab.input.Focused()
 	case TabHistory:
 		if path := m.history.Path(); path != "" {
-			ctx.status, ctx.isFile = m.statusMap[path], true
+			ctx.status, ctx.isFile = m.resolveFileStatus(path), true
 		}
 		ctx.histMode = m.history.mode
 		ctx.compare = m.history.HasCompare() || m.history.vsWorking
@@ -107,7 +107,7 @@ func (m App) keyContext() keyContext {
 
 	for path := range m.filelist.marked {
 		ctx.marked++
-		switch m.statusMap[path] {
+		switch m.resolveFileStatus(path) {
 		case "M", "C":
 			ctx.markedRevertable++
 		case "?":

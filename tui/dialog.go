@@ -1148,7 +1148,7 @@ func (m DialogModel) viewCommit() string {
 	}
 	for _, f := range visible {
 		s := m.commitStatuses[f]
-		label := lipgloss.NewStyle().Width(2).Foreground(statusColor(s)).Render(s)
+		label := statusStyle(s).Width(2).Render(s)
 		line := "  " + label + "  " + f
 		if s == "?" {
 			line += mutedStyle.Render("  (will be added first)")
@@ -1210,7 +1210,7 @@ func (m DialogModel) viewRevert() string {
 			st := m.commitStatuses[m.files[i]]
 			label := "  "
 			if st != "" {
-				label = lipgloss.NewStyle().Width(2).Foreground(statusColor(st)).Render(st)
+				label = statusStyle(st).Width(2).Render(st)
 			}
 			fmt.Fprintf(&b, "  %s  %s\n", label, m.files[i])
 		}
@@ -1594,16 +1594,11 @@ func buildHelpBody(filter string, width int) string {
 	// Not keys: the legend for the status column, which has no place
 	// in a keymap table.
 	b.WriteString(helpSection("Status codes"))
-	color := func(c lipgloss.Color, code, desc string) string {
-		return "  " + lipgloss.NewStyle().Foreground(c).Render(code) + "   " + desc + "\n"
-	}
-	b.WriteString(color(colorMod, "M", "Locally Modified — you changed this file"))
-	b.WriteString(color(colorUpdated, "U", "Update available — newer revision on server"))
-	b.WriteString(color(colorConflict, "C", "Conflict — both you and server changed it"))
-	b.WriteString(color(colorUntracked, "?", "Untracked — not in CVS"))
-	b.WriteString(color(colorIgnored, "I", "Ignored — matched by .cvsignore"))
-	b.WriteString(color(colorUpdated, "A", "Added — scheduled for commit"))
-	b.WriteString(color(colorConflict, "R", "Removed — scheduled for deletion"))
+	b.WriteString(statusLegend())
+	// The tree's badge after a directory name, not a sign of the status
+	// column: it shares the "!" and would otherwise read as "blocked".
+	b.WriteString("  " + lipgloss.NewStyle().Foreground(colorStale).Render("! stale") +
+		" Directory gone from the server (after its name in the tree)\n")
 	// Not a status code but a tag after the name; listed here because
 	// it is the other thing in a file row that needs a legend.
 	b.WriteString("  " + lipgloss.NewStyle().Foreground(colorStale).Render(encodingTag) +

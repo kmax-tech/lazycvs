@@ -21,7 +21,7 @@ func TestStatusChangeReachesFavorites(t *testing.T) {
 	app.favorites = FavoritesModel{favorites: []FavoriteEntry{{Config: config.FavoriteDir{Name: "sub", Path: "sub"}}}}
 	app.statusMap = map[string]string{}
 	app.applyStatuses(nil, []cvs.FileStatus{{Path: "sub/direct.txt", Status: "Locally Modified"}})
-	if got := app.favorites.favorites[0].Counts.Modified; got != 1 {
+	if got := app.favorites.favorites[0].Counts["M"]; got != 1 {
 		t.Errorf("favorite sub counts %d modified after applyStatuses, want 1", got)
 	}
 }

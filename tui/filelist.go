@@ -505,15 +505,9 @@ func (m FileListModel) View() string {
 
 			status := "  "
 			if f.Ignored {
-				status = lipgloss.NewStyle().
-					Width(2).
-					Foreground(colorIgnored).
-					Render("I")
+				status = statusStyle("I").Width(2).Render("I")
 			} else if f.Status != "" {
-				status = lipgloss.NewStyle().
-					Width(2).
-					Foreground(statusColor(f.Status)).
-					Render(f.Status)
+				status = statusStyle(f.Status).Width(2).Render(f.Status)
 			}
 
 			name := f.Path

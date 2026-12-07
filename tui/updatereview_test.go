@@ -131,13 +131,13 @@ func TestReviewListing(t *testing.T) {
 		t.Fatalf("subDirs = %+v, want src/doc and src/lib, sorted", subDirs)
 	}
 	doc, lib := subDirs[0], subDirs[1]
-	if doc.Name != "doc" || len(doc.Files) != 1 || !doc.Files[0].ServerOnly || doc.Counts.Updated != 1 {
+	if doc.Name != "doc" || len(doc.Files) != 1 || !doc.Files[0].ServerOnly || doc.Counts["U"] != 1 {
 		t.Errorf("src/doc = %+v, want one server-only file counted as updated", doc)
 	}
 	if len(lib.Files) != 2 || lib.Files[0].Path != "src/lib/a.txt" || lib.Files[1].Path != "src/lib/deep/b.txt" {
 		t.Errorf("src/lib files = %+v, want a.txt and deep/b.txt, sorted", lib.Files)
 	}
-	if lib.Counts.Updated != 1 || lib.Counts.Conflict != 1 {
+	if lib.Counts["U"] != 1 || lib.Counts["C"] != 1 {
 		t.Errorf("src/lib counts = %+v, want 1 updated 1 conflict", lib.Counts)
 	}
 

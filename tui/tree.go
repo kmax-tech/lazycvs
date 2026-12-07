@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,39 +18,11 @@ type TreeNode struct {
 	IsDir    bool
 	Children []*TreeNode
 	Expanded bool
-	Status   string // "M", "C", "U", "?", ""
+	Status   string // a sign of statusSigns, or "" for a clean entry
 	Size     int64
 	Counts   StatusCounts
 	IsStale  bool // true when CVS reports this directory as gone from the server
 	Ignored  bool // matches a .cvsignore pattern AND isn't CVS-tracked
-}
-
-type StatusCounts struct {
-	Modified  int
-	Conflict  int
-	Updated   int
-	Untracked int
-}
-
-func (c StatusCounts) String() string {
-	var parts []string
-	if c.Modified > 0 {
-		parts = append(parts, fmt.Sprintf("%dM", c.Modified))
-	}
-	if c.Conflict > 0 {
-		parts = append(parts, fmt.Sprintf("%dC", c.Conflict))
-	}
-	if c.Updated > 0 {
-		parts = append(parts, fmt.Sprintf("%dU", c.Updated))
-	}
-	if c.Untracked > 0 {
-		parts = append(parts, fmt.Sprintf("%d?", c.Untracked))
-	}
-	return strings.Join(parts, " ")
-}
-
-func (c StatusCounts) IsZero() bool {
-	return c.Modified == 0 && c.Conflict == 0 && c.Updated == 0 && c.Untracked == 0
 }
 
 type flatNode struct {
@@ -347,26 +318,6 @@ func (m *TreeModel) applyStatusToNodes(nodes []*TreeNode, statusMap map[string]s
 	}
 }
 
-func (c *StatusCounts) add(other StatusCounts) {
-	c.Modified += other.Modified
-	c.Conflict += other.Conflict
-	c.Updated += other.Updated
-	c.Untracked += other.Untracked
-}
-
-func addStatusToCount(c *StatusCounts, status string) {
-	switch status {
-	case "M":
-		c.Modified++
-	case "C":
-		c.Conflict++
-	case "U", "P":
-		c.Updated++
-	case "?":
-		c.Untracked++
-	}
-}
-
 func (m *TreeModel) rebuildFlat() {
 	m.flat = nil
 	m.flatten(m.root, 0)
@@ -569,11 +520,10 @@ func (m TreeModel) View() string {
 			// File-only `I` badge — mirrors the filelist's status column.
 			// Dirs don't get a badge (their slot shows aggregate counts),
 			// only the dim/strikethrough styling applied below.
-			statusStr = lipgloss.NewStyle().Foreground(colorIgnored).Render("I") + " "
+			statusStr = statusStyle("I").Render("I") + " "
 			plainStatus = "I "
 		case f.node.Status != "":
-			c := statusColor(f.node.Status)
-			statusStr = lipgloss.NewStyle().Foreground(c).Render(f.node.Status) + " "
+			statusStr = statusStyle(f.node.Status).Render(f.node.Status) + " "
 			plainStatus = f.node.Status + " "
 		}
 
@@ -620,23 +570,6 @@ func (m TreeModel) View() string {
 	}
 
 	return strings.Join(lines, "\n")
-}
-
-func renderCounts(c StatusCounts) string {
-	var parts []string
-	if c.Modified > 0 {
-		parts = append(parts, lipgloss.NewStyle().Foreground(colorMod).Render(fmt.Sprintf("%dM", c.Modified)))
-	}
-	if c.Conflict > 0 {
-		parts = append(parts, lipgloss.NewStyle().Foreground(colorConflict).Render(fmt.Sprintf("%dC", c.Conflict)))
-	}
-	if c.Updated > 0 {
-		parts = append(parts, lipgloss.NewStyle().Foreground(colorUpdated).Render(fmt.Sprintf("%dU", c.Updated)))
-	}
-	if c.Untracked > 0 {
-		parts = append(parts, lipgloss.NewStyle().Foreground(colorUntracked).Render(fmt.Sprintf("%d?", c.Untracked)))
-	}
-	return strings.Join(parts, " ")
 }
 
 func scanDir(workDir, relPath string) []*TreeNode {

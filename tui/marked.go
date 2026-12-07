@@ -164,10 +164,7 @@ func (m MarkedTabModel) ViewLeft() string {
 		f := m.files[i]
 		status := "  "
 		if f.status != "" {
-			status = lipgloss.NewStyle().
-				Width(2).
-				Foreground(statusColor(f.status)).
-				Render(f.status)
+			status = statusStyle(f.status).Width(2).Render(f.status)
 		}
 		line := fmt.Sprintf("  %s  %s", status, f.path)
 		if i == m.cursor {
@@ -193,10 +190,7 @@ func (m MarkedTabModel) viewCommitFiles() string {
 	// Show committable files first.
 	for _, f := range m.files {
 		if isCommittable(f.status) {
-			status := lipgloss.NewStyle().
-				Width(2).
-				Foreground(statusColor(f.status)).
-				Render(f.status)
+			status := statusStyle(f.status).Width(2).Render(f.status)
 			line := fmt.Sprintf("  %s  %s", status, f.path)
 			if f.status == "?" {
 				line += mutedStyle.Render("  (will be added first)")
@@ -217,10 +211,7 @@ func (m MarkedTabModel) viewCommitFiles() string {
 		}
 		status := "  "
 		if f.status != "" {
-			status = lipgloss.NewStyle().
-				Width(2).
-				Foreground(statusColor(f.status)).
-				Render(f.status)
+			status = statusStyle(f.status).Width(2).Render(f.status)
 		}
 		hint := "unchanged"
 		if f.status == "U" {

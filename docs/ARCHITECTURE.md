@@ -441,7 +441,7 @@ current shape.
 | Change how a `cvs` command is parsed           | `cvs/<command>.go` + tests |
 | Change how the file list is rendered           | `tui/filelist.go`      |
 | Change History tab caching / loading           | `tui/app_history.go`   |
-| Add a new status code                          | `tui/app_status.go` `cvsStatusCode` |
+| Add a new status code                          | `tui/app_status.go` `cvsStatusCode`; its sign, colour, help line and whether directories count it: `statusSigns` in `tui/statussigns.go` |
 | Hook a new action after commit                 | `commitDoneMsg` handler in `tui/app_core.go` |
 | Add a dialog                                   | `tui/dialog.go` (kind + Open/update/view triplet) |
 | Configure external tools                       | `tui/external.go` + config schema in `config/` |

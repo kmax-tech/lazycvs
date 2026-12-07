@@ -147,10 +147,14 @@ also appended to <config-dir>/lazycvs.log
 Status codes
 ────────────
   M   Locally Modified — you changed this file
-  U   Update available — newer revision on server
   C   Conflict — both you and server changed it
+  R   Removed — scheduled; a commit deletes it on the server
+  A   Added — scheduled; a commit creates it on the server
+  U   Update available — newer revision on server
   ?   Untracked — not in CVS
   I   Ignored — matched by .cvsignore
-  A   Added — scheduled for commit
-  R   Removed — scheduled for deletion
+  !   Blocked (update view) — a local file not in CVS is in the way
+  +   New directory (update view) — on the server, content not previewed
+  ✓   Fetched (update result) — the server's version is now here
+  ! stale Directory gone from the server (after its name in the tree)
   [ENC] Encoding — text not in cvs.expected_encoding; d names the problem

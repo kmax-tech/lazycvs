@@ -49,20 +49,3 @@ var (
 	diffHunk    = lipgloss.NewStyle().Foreground(colorMuted).Bold(true)
 	diffLineNum = lipgloss.NewStyle().Foreground(colorMuted).Width(5).Align(lipgloss.Right)
 )
-
-func statusColor(status string) lipgloss.TerminalColor {
-	switch status {
-	case "M":
-		return colorMod
-	case "C":
-		return colorConflict
-	case "U", "P", fetchedMark:
-		return colorUpdated
-	case "?":
-		return colorUntracked
-	case "!":
-		return colorStale
-	default:
-		return lipgloss.NoColor{}
-	}
-}

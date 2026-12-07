@@ -258,8 +258,11 @@ v project-root/  3M 2C 5?
     > unit/
 ```
 
-`M` = locally modified · `C` = conflict · `A` = added · `R` = scheduled
-for removal · `?` = untracked · `U` = needs update from server.
+`M` = locally modified · `C` = conflict · `R` = scheduled for removal
+(bold red: a commit deletes the file on the server) · `A` = added ·
+`U` = needs update from server · `?` = untracked. A directory counts
+all six, in this order. The help (`?`) has the full legend, including
+the signs only the update view shows (`!`, `+`, `✓`).
 
 Press `d` on a file to see **your changes to it** in the right pane:
 the tree switches to showing files, the cursor stays on the same file,

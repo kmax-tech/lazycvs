@@ -49,6 +49,37 @@ func TestFailure(t *testing.T) {
 			"cvs status failed: stopped after a partial answer: Fatal server error: disk full"},
 		{"status at exit 1 that ends inside a block", &CommandResult{Args: []string{"status"}, ExitCode: 1, Success: true,
 			Combined: "cvs status: cannot open directory /r/gone\n===================================================================\nFile: f.txt            \tStatus: Up-to-date\n\n   Working revision:\t1.1\n   Sticky Options:\t(none)\n\n"}, nil, ""},
+		// Recorded from cvs 1.12.13 (through :fork: and by path, six runs
+		// each, identical; every line recorded, the repository's path
+		// shortened to /r): a dry run in which one directory is gone
+		// from the server, one file conflicts and one merges, read
+		// through one pipe as the executor does. cvs
+		// itself ended it with exit 0; exit 1 is set here, as a server
+		// warning elsewhere in the tree would cause, so that the rule
+		// judges it. The lines of the merge are not cvs's voice, and the
+		// file's own line follows them.
+		{"dry run with a conflict and a merge", &CommandResult{Args: []string{"-n", "-q", "update", "-d", "-P"}, ExitCode: 1, Success: true,
+			Combined: "cvs update: cannot open directory /r/mod/gone: No such file or directory\n" +
+				"cvs update: skipping directory gone\n" +
+				"RCS file: /r/mod/z/clash.txt,v\n" +
+				"retrieving revision 1.1.1.1\n" +
+				"retrieving revision 1.2\n" +
+				"Merging differences between 1.1.1.1 and 1.2 into clash.txt\n" +
+				"rcsmerge: warning: conflicts during merge\n" +
+				"cvs update: conflicts found in z/clash.txt\n" +
+				"C z/clash.txt\n" +
+				"RCS file: /r/mod/z/clean.txt,v\n" +
+				"retrieving revision 1.1.1.1\n" +
+				"retrieving revision 1.2\n" +
+				"Merging differences between 1.1.1.1 and 1.2 into clean.txt\n" +
+				"M z/clean.txt\n"}, nil, ""},
+		// Made from the recording, not recorded: its last lines, ending
+		// inside the second merge as when the server gives up there.
+		{"dry run cut short inside a merge", &CommandResult{Args: []string{"-n", "-q", "update", "-d", "-P"}, ExitCode: 1, Success: true,
+			Combined: "C z/clash.txt\n" +
+				"RCS file: /r/mod/z/clean.txt,v\n" +
+				"retrieving revision 1.1.1.1\n"}, nil,
+			"cvs update failed: stopped after a partial answer: RCS file: /r/mod/z/clean.txt,v / retrieving revision 1.1.1.1"},
 		{"unknown words at exit 0", &CommandResult{Args: []string{"status"}, Success: true,
 			Combined: "Welcome to the server\n"}, nil, ""},
 		{"diff output is not judged", &CommandResult{Args: []string{"diff", "-u", "f"}, ExitCode: 1, Success: true,

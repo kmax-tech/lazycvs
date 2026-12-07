@@ -263,7 +263,20 @@ func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
 			t.Setenv("CUT_AT", c.cutAt)
 			t.Setenv("CVS_SERVER", server)
 
-			msg := realCvsApp(wc, cvsBin).refreshStatusUser()().(statusRefreshedMsg)
+			app := realCvsApp(wc, cvsBin)
+			// A failure prints every cvs call with its exit status and
+			// its output (both streams, as the executor reads them):
+			// this test failed once without its message being kept
+			// (issues/071, "One failure without an explanation").
+			t.Cleanup(func() {
+				if !t.Failed() {
+					return
+				}
+				for _, e := range app.cmdLog.All() {
+					t.Logf("%s (exit %d)\n%s", e.Command, e.ExitCode, e.Stdout)
+				}
+			})
+			msg := app.refreshStatusUser()().(statusRefreshedMsg)
 			if c.wantErr != "" {
 				if msg.err == nil {
 					t.Fatalf("refresh returned no error, result %+v", msg.result)

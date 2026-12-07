@@ -359,6 +359,24 @@ func (m *App) setResult(msg string, ok bool) tea.Cmd {
 	return notifyAfter(notifyDuration)
 }
 
+// scanScopeFor is the directory the status scan at start covers for the
+// path the app was opened on: the path itself when it is a directory,
+// the directory holding it when it is a file ("" = the whole working
+// copy). A file as scope finds no status at all.
+// Side effects: reads the filesystem.
+func scanScopeFor(workDir, initialPath string) string {
+	if initialPath == "" {
+		return ""
+	}
+	if info, err := os.Stat(filepath.Join(workDir, initialPath)); err == nil && !info.IsDir() {
+		if dir := filepath.Dir(initialPath); dir != "." {
+			return dir
+		}
+		return ""
+	}
+	return initialPath
+}
+
 // refreshStatusForTargets refreshes the status after an action on
 // paths that may be directories: a directory gets the recursive scan
 // of its subtree (an update or force update reaches every file below
@@ -757,7 +775,7 @@ func (m App) Init() tea.Cmd {
 	cmds := []tea.Cmd{
 		m.tree.Init(),
 		clockTick(),
-		backgroundDirScan(m.exec, initEpoch, m.rootGen, m.initialPath),
+		backgroundDirScan(m.exec, initEpoch, m.rootGen, scanScopeFor(m.exec.WorkDir, m.initialPath)),
 	}
 	if m.startAction != StartActionNone {
 		cmds = append(cmds, func() tea.Msg { return startActionMsg{} })

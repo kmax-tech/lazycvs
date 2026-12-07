@@ -52,3 +52,32 @@ func TestFindWorkingCopy(t *testing.T) {
 		})
 	}
 }
+
+// A file argument keeps its name for the selection: `lazycvs dir/f.txt`
+// opens the working copy on dir and lands on f.txt. resolvePath alone
+// drops the name, so the README's "landing on the file" never happened.
+func TestFileArgument(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "f.txt")
+	if err := os.WriteFile(file, []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ path, want string }{
+		{file, "f.txt"},
+		{dir, ""},                          // a directory names no file
+		{filepath.Join(dir, "absent"), ""}, // nothing there: no file to select
+	} {
+		if got := fileArgument(c.path); got != c.want {
+			t.Errorf("fileArgument(%q) = %q, want %q", c.path, got, c.want)
+		}
+	}
+	if got := selectionPath("", "f.txt"); got != "f.txt" {
+		t.Errorf("selectionPath in the root = %q, want f.txt", got)
+	}
+	if got := selectionPath("sub/deep", "f.txt"); got != "sub/deep/f.txt" {
+		t.Errorf("selectionPath below the root = %q", got)
+	}
+	if got := selectionPath("sub", ""); got != "sub" {
+		t.Errorf("selectionPath without a file = %q, want the directory", got)
+	}
+}

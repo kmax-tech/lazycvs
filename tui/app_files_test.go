@@ -343,3 +343,21 @@ func statusOfListedFile(t *testing.T, app *App, path string) string {
 	t.Fatalf("%s not in the listing: %+v", path, app.filelist.files)
 	return ""
 }
+
+// Opened on a file, the status scan at start covers the file's
+// directory; the file itself as scope finds nothing.
+func TestScanScopeFor(t *testing.T) {
+	app := newListingTestApp(t)
+	root := app.exec.WorkDir
+	for _, c := range []struct{ initial, want string }{
+		{"", ""},
+		{"sub", "sub"},
+		{"sub/direct.txt", "sub"},
+		{"top.txt", ""},
+		{"sub/absent.txt", "sub/absent.txt"}, // not on disk: left as given
+	} {
+		if got := scanScopeFor(root, c.initial); got != c.want {
+			t.Errorf("scanScopeFor(%q) = %q, want %q", c.initial, got, c.want)
+		}
+	}
+}

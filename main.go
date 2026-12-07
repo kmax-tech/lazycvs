@@ -135,7 +135,7 @@ func main() {
 		}
 	}
 
-	runApp(workDir, initialPath, cfgMgr, *cvsBin, *followPath, startAction)
+	runApp(workDir, initialPath, fileArgument(targetPath), cfgMgr, *cvsBin, *followPath, startAction)
 }
 
 // loadConfig handles the "config exists / doesn't exist / corrupt" branches
@@ -174,7 +174,7 @@ func resolveCVSBin(cfgMgr *config.ConfigManager, override string) string {
 // runSetupMode can chain into it after a successful checkout. followPath
 // ("" = off) is the -follow FIFO; it is opened before the TUI starts so a
 // bad path exits with an error instead of a silently dead follow mode.
-func runApp(workDir, initialPath string, cfgMgr *config.ConfigManager, cvsBinOverride, followPath string, startAction tui.StartAction) {
+func runApp(workDir, initialPath, selectFile string, cfgMgr *config.ConfigManager, cvsBinOverride, followPath string, startAction tui.StartAction) {
 	cfg := cfgMgr.Get()
 	var follow *os.File
 	if followPath != "" {
@@ -214,7 +214,9 @@ func runApp(workDir, initialPath string, cfgMgr *config.ConfigManager, cvsBinOve
 		}
 	}
 	executor := cvs.NewCVSExecutor(workDir, cvsPath, timeout, cmdLog)
-	app := tui.NewApp(executor, cmdLog, cfgMgr, initialPath).WithStartAction(startAction, initialPath)
+	// The selection may be a file; a start action is always for the
+	// directory (an update review lists what lies below its target).
+	app := tui.NewApp(executor, cmdLog, cfgMgr, selectionPath(initialPath, selectFile)).WithStartAction(startAction, initialPath)
 	p := tea.NewProgram(app, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	if follow != nil {
 		go readFollow(follow, p, cmdLog)
@@ -279,7 +281,7 @@ func runSetupMode(args []string) {
 	if newWorkDir == "" {
 		return
 	}
-	runApp(newWorkDir, "", cfgMgr, *cvsBin, "", tui.StartActionNone)
+	runApp(newWorkDir, "", "", cfgMgr, *cvsBin, "", tui.StartActionNone)
 }
 
 // runCleanBackups walks a path looking for .lazycvs-backup sidecar files
@@ -429,4 +431,30 @@ func readFollow(f *os.File, p *tea.Program, cmdLog *cvs.CommandLog) {
 		err = fmt.Errorf("unexpected end of input")
 	}
 	cmdLog.LogFileOp("follow "+f.Name()+"  # follow mode stopped", err)
+}
+
+// fileArgument returns the base name of path when it names an existing
+// file, "" for a directory or a path that does not exist. resolvePath
+// turns a file argument into its directory; this keeps the name, so the
+// app can land on the file. Side effects: reads the filesystem.
+func fileArgument(path string) string {
+	if strings.HasPrefix(path, "~") {
+		if home, err := os.UserHomeDir(); err == nil {
+			path = filepath.Join(home, strings.TrimPrefix(path, "~"))
+		}
+	}
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		return filepath.Base(path)
+	}
+	return ""
+}
+
+// selectionPath is what the app selects at start: the file inside dir
+// when the argument named one, else dir itself. dir is relative to the
+// working copy, "" for its root.
+func selectionPath(dir, file string) string {
+	if file == "" {
+		return dir
+	}
+	return filepath.Join(dir, file)
 }

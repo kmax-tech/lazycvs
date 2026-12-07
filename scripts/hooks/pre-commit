@@ -1,6 +1,7 @@
 #!/bin/sh
-# pre-commit: run `make check` on exactly the state that is about to be
-# committed.
+# pre-commit: run `make check-fast` on exactly the state that is about
+# to be committed. check-fast is `make check` without the tests that
+# build a real cvs repository; run `make check` yourself before a push.
 #
 # The check runs in an export of the index, not in the working tree:
 # changes that are not part of the commit (unstaged edits, untracked
@@ -25,12 +26,12 @@ git checkout-index --all --prefix="$tree/"
 # The export is not a repository; git's hook environment must not make
 # the tools inside believe they are in the real one.
 if env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX \
-	make -C "$tree" check >"$git_dir/pre-commit.log" 2>&1; then
+	make -C "$tree" check-fast >"$git_dir/pre-commit.log" 2>&1; then
 	rm -rf "$tree"
 	exit 0
 fi
 
-echo "pre-commit: make check failed on the state being committed." >&2
+echo "pre-commit: make check-fast failed on the state being committed." >&2
 echo "pre-commit: it ran in $tree; full output: $git_dir/pre-commit.log" >&2
 tail -n 25 "$git_dir/pre-commit.log" >&2
 exit 1

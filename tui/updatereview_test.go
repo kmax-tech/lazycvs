@@ -251,10 +251,12 @@ func TestReviewKeys(t *testing.T) {
 		t.Fatalf("u produced %T, want updateDoneMsg", cmd())
 	}
 	runs, _ := os.ReadFile(argsFile)
-	if second := app.handleKey(runeKey("u")); second != nil {
-		if _, again := second().(updateDoneMsg); again {
-			t.Error("a second u started a second update")
-		}
+	// The second u returns the refusal banner's timer; running that
+	// command would only wait out the banner (3 s). Whether cvs ran
+	// again is what counts, and the stand-in records every run.
+	app.handleKey(runeKey("u"))
+	if app.review.phase != reviewRunning || !strings.Contains(app.notification, "still running") {
+		t.Errorf("a second u: phase %d, banner %q; want it refused as still running", app.review.phase, app.notification)
 	}
 	if after, _ := os.ReadFile(argsFile); string(after) != string(runs) {
 		t.Error("a second u ran cvs again")

@@ -2,7 +2,7 @@ BINARY := lazycvs
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS := -ldflags "-s -w -X main.version=$(VERSION)"
 
-.PHONY: build release clean demo demo-setup demo-clean check test hooks
+.PHONY: build release clean demo demo-setup demo-clean check check-fast test hooks
 
 build:
 	go build $(LDFLAGS) -o $(BINARY) .
@@ -18,11 +18,22 @@ check:
 	go vet ./...
 	go test ./...
 
+# The fast stage, what the pre-commit hook runs: the same gate without
+# the tests that build a real cvs repository (they skip under -short).
+# Run `make check` before a push or when cvs behaviour is touched.
+check-fast:
+	@fmt_out="$$(gofmt -l .)"; \
+	if [ -n "$$fmt_out" ]; then \
+		echo "gofmt needed on:"; echo "$$fmt_out"; exit 1; \
+	fi
+	go vet ./...
+	go test -short ./...
+
 test:
 	go test ./...
 
 # Once per clone: git runs scripts/hooks/pre-commit before every commit.
-# It runs `make check` on the state being committed (see the script).
+# It runs `make check-fast` on the state being committed (see the script).
 hooks:
 	git config core.hooksPath scripts/hooks
 	@echo "pre-commit hook enabled (scripts/hooks/pre-commit)"

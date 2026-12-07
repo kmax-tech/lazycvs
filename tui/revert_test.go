@@ -108,6 +108,11 @@ func TestRevertOneUndoesRemove(t *testing.T) {
 // cvs is not installed.
 func cvsSandbox(t *testing.T) (cvsBin, repo, root string, run func(dir string, args ...string), write func(path, content string)) {
 	t.Helper()
+	if testing.Short() {
+		// The fast stage (`make check-fast`, the pre-commit hook): a
+		// real repository per test costs seconds. `make check` runs them.
+		t.Skip("needs a real cvs repository; skipped with -short")
+	}
 	cvsBin, err := exec.LookPath("cvs")
 	if err != nil {
 		t.Skip("cvs binary not installed")

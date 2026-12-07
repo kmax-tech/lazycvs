@@ -61,8 +61,11 @@ type statusRefreshedMsg struct {
 	result   *cvs.UpdateResult
 	err      error // the dry run failed (server unreachable, …); result is nil
 	statuses []cvs.FileStatus
-	epoch    uint64
-	gen      uint64 // root generation the scan ran against (see App.rootGen)
+	// unanswered: directories whose own files `cvs status` gave no
+	// answer for, with the reason (see partitionScan).
+	unanswered map[string]error
+	epoch      uint64
+	gen        uint64 // root generation the scan ran against (see App.rootGen)
 }
 
 // dirStatusMsg carries the result of a `cvs status` invocation.
@@ -81,8 +84,11 @@ type dirStatusMsg struct {
 	recursive bool
 	err       error // cvs failed; statuses is not a result
 	statuses  []cvs.FileStatus
-	epoch     uint64
-	gen       uint64 // root generation the scan ran against (see App.rootGen)
+	// unanswered: directories of a recursive scan whose own files cvs
+	// gave no status for, with the reason; statuses holds the rest.
+	unanswered map[string]error
+	epoch      uint64
+	gen        uint64 // root generation the scan ran against (see App.rootGen)
 }
 
 type diffLoadedMsg struct {
@@ -757,6 +763,17 @@ func (m *App) rebuildStatusMap(result *cvs.UpdateResult) {
 	}
 }
 
+// markedStale reports whether dir is, or lies below, a directory the
+// last dry run reported as gone from the server (the tree's "! stale").
+func (m *App) markedStale(dir string) bool {
+	for stale := range m.staleDirs {
+		if dir == stale || pathUnder(stale, dir) {
+			return true
+		}
+	}
+	return false
+}
+
 // staleRoot reports whether an async result stamped with gen ran
 // against a root the app has since left (see rootGen).
 func (m *App) staleRoot(gen uint64) bool {
@@ -823,27 +840,27 @@ func (m *App) refreshStatusUser() tea.Cmd {
 	exec := m.exec
 	return func() tea.Msg {
 		var (
-			wg       sync.WaitGroup
-			result   *cvs.UpdateResult
-			statuses []cvs.FileStatus
+			wg     sync.WaitGroup
+			result *cvs.UpdateResult
+			dryErr error
+			scan   partitionScan
 		)
 		wg.Add(2)
-		var dryErr, scanErr error
 		go func() {
 			defer wg.Done()
 			result, dryErr = exec.DryRunUpdate()
 		}()
 		go func() {
 			defer wg.Done()
-			statuses, scanErr = runPartitionScan(exec, "")
+			scan = runPartitionScan(exec, "")
 		}()
 		wg.Wait()
-		if scanErr != nil {
-			// A partial scan must not replace the working revisions
-			// the app holds; the handler skips an empty overlay.
-			statuses = nil
-		}
-		return statusRefreshedMsg{result: result, err: dryErr, statuses: statuses, epoch: epoch, gen: gen}
+		// The scan's failure() is not asked here: a failed dry run is
+		// this refresh's error, and a scan in which nothing answered
+		// arrives as no statuses and every directory in unanswered —
+		// the handler then keeps the working revisions it had and names
+		// the gap in its banner.
+		return statusRefreshedMsg{result: result, err: dryErr, statuses: scan.statuses, unanswered: scan.unanswered, epoch: epoch, gen: gen}
 	}
 }
 
@@ -1145,7 +1162,12 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Recursive scan covers msg.dir and every descendant; drop
 			// every existing statusMap entry under that subtree before
 			// merging so removed/cleaned files disappear.
+			// What sits directly in a directory without an answer keeps
+			// the status it had.
 			for path := range m.statusMap {
+				if _, noAnswer := msg.unanswered[filepath.Dir(path)]; noAnswer {
+					continue
+				}
 				if path == msg.dir || pathUnder(msg.dir, path) {
 					toClear = append(toClear, path)
 				}
@@ -1175,6 +1197,12 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// until the user presses s.
 			m.statusAt = time.Now()
 		}
+		// Directories without an answer: named in a failure banner,
+		// unless an earlier refresh already marked them "! stale" in
+		// the tree. The first scan after start knows no stale ones.
+		if label, reason, hasGaps := unansweredSummary(msg.unanswered, m.markedStale); hasGaps {
+			return m, m.setResult(actionFailure("Status scan", label, reason)+" — its status is from before, the rest is current", false)
+		}
 		return m, nil
 
 	case statusRefreshedMsg:
@@ -1201,7 +1229,13 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Skip the reset on empty statuses — a failed/timed-out
 			// scan must not wipe the prior baseRevMap.
 			if len(msg.statuses) > 0 {
+				before := m.baseRevMap
 				m.baseRevMap = make(map[string]string, len(msg.statuses))
+				for path, rev := range before {
+					if _, noAnswer := msg.unanswered[filepath.Dir(path)]; noAnswer {
+						m.baseRevMap[path] = rev
+					}
+				}
 				for _, fs := range msg.statuses {
 					if fs.WorkingRev != "" {
 						m.baseRevMap[fs.Path] = fs.WorkingRev
@@ -1219,6 +1253,13 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusChanged()
 			m.updateFileList()
 			changes := len(m.statusMap)
+			// A directory the dry run reports as gone from the server
+			// carries the tree's "! stale" badge; that it has no status
+			// is not news. Any other gap is, and its banner takes the
+			// place of the "N files with changes" line.
+			if label, reason, hasGaps := unansweredSummary(msg.unanswered, m.markedStale); hasGaps {
+				return m, m.setResult(actionFailure("Status scan", label, reason)+" — the rest is current", false)
+			}
 			notifyCmd := m.setResult(fmt.Sprintf("Status: %s with changes (dry-run, nothing pulled)", countLabel(changes, "file")), true)
 			return m, notifyCmd
 		}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,5 +64,107 @@ func TestFailedStatusScanKeepsTheStatus(t *testing.T) {
 		if len(after.statusMap) != 2 || after.statusMap["sub/direct.txt"] != "M" {
 			t.Errorf("%s failed: statusMap = %v, want it unchanged", name, after.statusMap)
 		}
+	}
+}
+
+// goneDirSandbox is a checkout with three subdirectories, one of which
+// ("gone") the repository no longer has while the working copy still
+// lists it — what is left when someone deletes a directory on the
+// server. In "z", the directory cvs examines after it, one file is
+// scheduled for addition and one for removal.
+func goneDirSandbox(t *testing.T) *App {
+	t.Helper()
+	cvsBin, repo, root, run, write := cvsSandbox(t)
+	run(root, "init")
+	imp := filepath.Join(root, "imp")
+	for _, d := range []string{"a", "gone", "z"} {
+		if err := os.MkdirAll(filepath.Join(imp, d), 0755); err != nil {
+			t.Fatal(err)
+		}
+		write(filepath.Join(imp, d, "kept.txt"), "one\n")
+	}
+	write(filepath.Join(imp, "top.txt"), "one\n")
+	run(imp, "import", "-m", "init", "mod", "vendor", "start")
+	run(root, "checkout", "-d", "wc", "mod")
+	wc := filepath.Join(root, "wc")
+	write(filepath.Join(wc, "z", "new.txt"), "new\n")
+	run(wc, "add", "z/new.txt")
+	run(wc, "remove", "-f", "z/kept.txt")
+	if err := os.RemoveAll(filepath.Join(repo, "mod", "gone")); err != nil {
+		t.Fatal(err)
+	}
+
+	cmdLog := cvs.NewCommandLog(50)
+	app := &App{
+		exec:       cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cmdLog),
+		cmdLog:     cmdLog,
+		console:    NewConsoleModel(cmdLog),
+		filelist:   NewFileListModel(),
+		statusMap:  map[string]string{},
+		baseRevMap: map[string]string{},
+		staleDirs:  map[string]bool{},
+		dirEpoch:   map[string]uint64{},
+		markedTab:  NewMarkedTabModel(),
+		dialog:     NewDialogModel(),
+		activeTab:  TabTree,
+	}
+	app.tree = NewTreeModel(wc)
+	app.tree, _ = app.tree.Update(treeLoadedMsg{nodes: scanDir(wc, ".")})
+	return app
+}
+
+// A directory the server no longer has must not cost the status of the
+// rest: cvs aborts the whole `cvs status` at it, and the scan used to
+// be dropped, so no A and no R was shown anywhere (issue 069).
+func TestStatusRefreshSurvivesADirectoryGoneFromTheServer(t *testing.T) {
+	app := goneDirSandbox(t)
+	msg := app.refreshStatusUser()().(statusRefreshedMsg)
+	if msg.err != nil {
+		t.Fatalf("refresh failed: %v", msg.err)
+	}
+	model, _ := app.Update(msg)
+	after := model.(App)
+	if got := after.statusMap["z/new.txt"]; got != "A" {
+		t.Errorf("z/new.txt = %q, want A; statusMap = %v", got, after.statusMap)
+	}
+	if got := after.statusMap["z/kept.txt"]; got != "R" {
+		t.Errorf("z/kept.txt = %q, want R; statusMap = %v", got, after.statusMap)
+	}
+	if after.baseRevMap["a/kept.txt"] == "" {
+		t.Errorf("no working revision for a/kept.txt; baseRevMap = %v", after.baseRevMap)
+	}
+	if !after.staleDirs["gone"] {
+		t.Errorf("staleDirs = %v, want gone marked", after.staleDirs)
+	}
+	// The tree's "! stale" badge already says it; no failure banner.
+	if strings.Contains(after.notification, "✗") {
+		t.Errorf("banner = %q, want no failure for a directory the tree marks stale", after.notification)
+	}
+}
+
+// The scan at startup has no dry run beside it to say the directory is
+// gone: it applies what the other directories answered, keeps what it
+// had for the one that did not, and says which one that was.
+func TestStartupScanSurvivesADirectoryGoneFromTheServer(t *testing.T) {
+	app := goneDirSandbox(t)
+	app.statusMap["gone/kept.txt"] = "M"
+	app.statusMap["a/kept.txt"] = "M" // stale: a answers "Up-to-date"
+	msg := backgroundDirScan(app.exec, 1, 0, "")().(dirStatusMsg)
+	if msg.err != nil {
+		t.Fatalf("scan failed: %v", msg.err)
+	}
+	model, _ := app.Update(msg)
+	after := model.(App)
+	if after.statusMap["z/new.txt"] != "A" || after.statusMap["z/kept.txt"] != "R" {
+		t.Errorf("statusMap = %v, want z/new.txt A and z/kept.txt R", after.statusMap)
+	}
+	if _, still := after.statusMap["a/kept.txt"]; still {
+		t.Errorf("a/kept.txt kept its old status %q though a answered", after.statusMap["a/kept.txt"])
+	}
+	if after.statusMap["gone/kept.txt"] != "M" {
+		t.Errorf("gone/kept.txt = %q, want the status from before", after.statusMap["gone/kept.txt"])
+	}
+	if banner := after.notification; !strings.Contains(banner, "gone") || !strings.Contains(banner, "✗") {
+		t.Errorf("banner = %q, want it to name the directory that gave no answer", banner)
 	}
 }

@@ -30,4 +30,4 @@ Seen on the checkout of issue 067: a directory with nine files scheduled for rem
 
 ## Not solved
 
-That run needed the demo copy's `legacy` directory taken out first. As generated, the copy lists `legacy` in `CVS/Entries` while the repository no longer has it; `cvs status` then exits 1, `refreshStatusUser` drops the whole scan, and no `A` or `R` is shown anywhere in the tree after `s`. See `TODO.md`.
+That run needed the demo copy's `legacy` directory taken out first. As generated, the copy lists `legacy` in `CVS/Entries` while the repository no longer has it; `cvs status` then exits 1, `refreshStatusUser` drops the whole scan, and no `A` or `R` is shown anywhere in the tree after `s`. Fixed in `issues/069-a-directory-gone-from-the-server-cost-the-whole-status-scan.md`.

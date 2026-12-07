@@ -3,7 +3,6 @@ package tui
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,34 +16,36 @@ import (
 // status a dry run with differences has, and the empty output used to
 // be read as "no file has changes" (audit 2026-12-07, B2).
 func TestStatusRefreshWithoutRepositoryIsAnError(t *testing.T) {
-	cvsBin, repo, root, run, write := cvsSandbox(t)
-	run(root, "init")
-	imp := filepath.Join(root, "imp")
-	if err := os.Mkdir(imp, 0755); err != nil {
-		t.Fatal(err)
-	}
-	write(filepath.Join(imp, "f.txt"), "one\n")
-	run(imp, "import", "-m", "init", "mod", "vendor", "start")
-	run(root, "checkout", "-d", "wc", "mod")
-	if err := os.Rename(repo, repo+".gone"); err != nil {
-		t.Fatal(err)
-	}
-	wc := filepath.Join(root, "wc")
-	ex := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(50))
+	inBothAccessModes(t, func(t *testing.T, access string) {
+		cvsBin, repo, root, run, write := cvsSandbox(t, access)
+		run(root, "init")
+		imp := filepath.Join(root, "imp")
+		if err := os.Mkdir(imp, 0755); err != nil {
+			t.Fatal(err)
+		}
+		write(filepath.Join(imp, "f.txt"), "one\n")
+		run(imp, "import", "-m", "init", "mod", "vendor", "start")
+		run(root, "checkout", "-d", "wc", "mod")
+		if err := os.Rename(repo, repo+".gone"); err != nil {
+			t.Fatal(err)
+		}
+		wc := filepath.Join(root, "wc")
+		ex := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(50))
 
-	if _, err := ex.DryRunUpdate(); err == nil {
-		t.Error("DryRunUpdate with the repository gone returned no error")
-	}
-	app := &App{exec: ex}
-	if msg := app.refreshStatusUser()().(statusRefreshedMsg); msg.err == nil {
-		t.Errorf("refreshStatusUser with the repository gone: no error, result %+v", msg.result)
-	}
-	if msg := loadDirStatus(ex, ".", 1, 0)().(dirStatusMsg); msg.err == nil {
-		t.Error("loadDirStatus with the repository gone: no error")
-	}
-	if msg := backgroundDirScan(ex, 1, 0, "")().(dirStatusMsg); msg.err == nil {
-		t.Error("backgroundDirScan with the repository gone: no error")
-	}
+		if _, err := ex.DryRunUpdate(); err == nil {
+			t.Error("DryRunUpdate with the repository gone returned no error")
+		}
+		app := &App{exec: ex}
+		if msg := app.refreshStatusUser()().(statusRefreshedMsg); msg.err == nil {
+			t.Errorf("refreshStatusUser with the repository gone: no error, result %+v", msg.result)
+		}
+		if msg := loadDirStatus(ex, ".", 1, 0)().(dirStatusMsg); msg.err == nil {
+			t.Error("loadDirStatus with the repository gone: no error")
+		}
+		if msg := backgroundDirScan(ex, 1, 0, "")().(dirStatusMsg); msg.err == nil {
+			t.Error("backgroundDirScan with the repository gone: no error")
+		}
+	})
 }
 
 // A failed refresh or scan leaves the status the app already has.
@@ -73,14 +74,10 @@ func TestFailedStatusScanKeepsTheStatus(t *testing.T) {
 // lists it — what is left when someone deletes a directory on the
 // server. In "z", the directory cvs examines after it, one file is
 // scheduled for addition and one for removal.
-//
-// access is how the working copy reaches the repository: "" for the
-// path itself, ":fork:" for cvs's client/server protocol with the
-// server started on this machine — the protocol a remote server
-// speaks, without the network.
+// access: see cvsSandbox.
 func goneDirSandbox(t *testing.T, access string) *App {
 	t.Helper()
-	cvsBin, repo, root, run, write := cvsSandbox(t)
+	cvsBin, repo, root, run, write := cvsSandbox(t, access)
 	run(root, "init")
 	imp := filepath.Join(root, "imp")
 	for _, d := range []string{"a", "gone", "z"} {
@@ -91,22 +88,8 @@ func goneDirSandbox(t *testing.T, access string) *App {
 	}
 	write(filepath.Join(imp, "top.txt"), "one\n")
 	run(imp, "import", "-m", "init", "mod", "vendor", "start")
-	checkout := exec.Command(cvsBin, "-Q", "-d", access+repo, "checkout", "-d", "wc", "mod")
-	checkout.Dir = root
-	if out, err := checkout.CombinedOutput(); err != nil {
-		t.Fatalf("checkout through %q: %v\n%s", access, err, out)
-	}
+	run(root, "checkout", "-d", "wc", "mod")
 	wc := filepath.Join(root, "wc")
-	// From here on cvs takes the repository from the working copy's
-	// CVS/Root, so run's own -d must not override the access method.
-	run = func(dir string, args ...string) {
-		t.Helper()
-		cmd := exec.Command(cvsBin, append([]string{"-Q"}, args...)...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("cvs %v: %v\n%s", args, err, out)
-		}
-	}
 	write(filepath.Join(wc, "z", "new.txt"), "new\n")
 	run(wc, "add", "z/new.txt")
 	run(wc, "remove", "-f", "z/kept.txt")
@@ -137,14 +120,8 @@ func goneDirSandbox(t *testing.T, access string) *App {
 // rest: cvs aborts the whole `cvs status` at it, and the scan used to
 // be dropped, so no A and no R was shown anywhere (issue 069).
 func TestStatusRefreshSurvivesADirectoryGoneFromTheServer(t *testing.T) {
-	for name, access := range repositoryAccess {
-		t.Run(name, func(t *testing.T) { statusRefreshWithGoneDir(t, access) })
-	}
+	inBothAccessModes(t, statusRefreshWithGoneDir)
 }
-
-// repositoryAccess names the two ways the gone-directory tests reach
-// their repository (see goneDirSandbox).
-var repositoryAccess = map[string]string{"local path": "", "client/server": ":fork:"}
 
 func statusRefreshWithGoneDir(t *testing.T, access string) {
 	app := goneDirSandbox(t, access)
@@ -176,9 +153,7 @@ func statusRefreshWithGoneDir(t *testing.T, access string) {
 // gone: it applies what the other directories answered, keeps what it
 // had for the one that did not, and says which one that was.
 func TestStartupScanSurvivesADirectoryGoneFromTheServer(t *testing.T) {
-	for name, access := range repositoryAccess {
-		t.Run(name, func(t *testing.T) { startupScanWithGoneDir(t, access) })
-	}
+	inBothAccessModes(t, startupScanWithGoneDir)
 }
 
 func startupScanWithGoneDir(t *testing.T, access string) {

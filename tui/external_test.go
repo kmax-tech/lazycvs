@@ -3,7 +3,6 @@ package tui
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -492,80 +491,69 @@ func TestExternalDiffMsgRefreshesMergedPath(t *testing.T) {
 // a revision that does not exist must fail loudly instead of coming back
 // as an empty file. Drives a real local repository (skipped without cvs).
 func TestCatRevisionReturnsExactBinaryBytes(t *testing.T) {
-	cvsBin, err := exec.LookPath("cvs")
-	if err != nil {
-		t.Skip("cvs binary not installed")
-	}
-	root := t.TempDir()
-	repo := filepath.Join(root, "repo")
-	run := func(dir string, args ...string) {
-		t.Helper()
-		cmd := exec.Command(cvsBin, append([]string{"-Q", "-d", repo}, args...)...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("cvs %v: %v\n%s", args, err, out)
+	inBothAccessModes(t, func(t *testing.T, access string) {
+		cvsBin, _, root, run, _ := cvsSandbox(t, access)
+		rev1 := []byte("%PDF-1.4\x00\r\n$Id$ first\n")
+		rev2 := []byte("%PDF-1.4\x00\r\n$Id$ second\xff\n")
+
+		run(root, "init")
+		imp := filepath.Join(root, "imp")
+		if err := os.Mkdir(imp, 0755); err != nil {
+			t.Fatal(err)
 		}
-	}
-	rev1 := []byte("%PDF-1.4\x00\r\n$Id$ first\n")
-	rev2 := []byte("%PDF-1.4\x00\r\n$Id$ second\xff\n")
+		if err := os.WriteFile(filepath.Join(imp, "keep.txt"), []byte("x\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		run(imp, "import", "-m", "init", "mod", "vendor", "start")
+		run(root, "checkout", "-d", "wc", "mod")
+		wc := filepath.Join(root, "wc")
+		if err := os.WriteFile(filepath.Join(wc, "doc.pdf"), rev1, 0644); err != nil {
+			t.Fatal(err)
+		}
+		run(wc, "add", "-kb", "doc.pdf")
+		run(wc, "commit", "-m", "rev 1", "doc.pdf")
+		if err := os.WriteFile(filepath.Join(wc, "doc.pdf"), rev2, 0644); err != nil {
+			t.Fatal(err)
+		}
+		run(wc, "commit", "-m", "rev 2", "doc.pdf")
 
-	run(root, "init")
-	imp := filepath.Join(root, "imp")
-	if err := os.Mkdir(imp, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(imp, "keep.txt"), []byte("x\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	run(imp, "import", "-m", "init", "mod", "vendor", "start")
-	run(root, "checkout", "-d", "wc", "mod")
-	wc := filepath.Join(root, "wc")
-	if err := os.WriteFile(filepath.Join(wc, "doc.pdf"), rev1, 0644); err != nil {
-		t.Fatal(err)
-	}
-	run(wc, "add", "-kb", "doc.pdf")
-	run(wc, "commit", "-m", "rev 1", "doc.pdf")
-	if err := os.WriteFile(filepath.Join(wc, "doc.pdf"), rev2, 0644); err != nil {
-		t.Fatal(err)
-	}
-	run(wc, "commit", "-m", "rev 2", "doc.pdf")
+		executor := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(10))
+		for _, tc := range []struct {
+			rev  string
+			want []byte
+		}{{"1.1", rev1}, {"1.2", rev2}, {"", rev2}} {
+			got, err := catRevision(executor, "doc.pdf", tc.rev)
+			if err != nil {
+				t.Fatalf("catRevision rev %q: %v", tc.rev, err)
+			}
+			if !bytes.Equal(got, tc.want) {
+				t.Errorf("rev %q: got %q, want %q", tc.rev, got, tc.want)
+			}
+		}
+		if _, err := catRevision(executor, "doc.pdf", "9.9"); err == nil {
+			t.Error("catRevision of a missing revision returned no error")
+		}
 
-	executor := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(10))
-	for _, tc := range []struct {
-		rev  string
-		want []byte
-	}{{"1.1", rev1}, {"1.2", rev2}, {"", rev2}} {
-		got, err := catRevision(executor, "doc.pdf", tc.rev)
+		// The temp file carries the same bytes under a revision-labelled name.
+		tmp, err := extractRevToTemp(executor, "doc.pdf", "1.1")
 		if err != nil {
-			t.Fatalf("catRevision rev %q: %v", tc.rev, err)
+			t.Fatal(err)
 		}
-		if !bytes.Equal(got, tc.want) {
-			t.Errorf("rev %q: got %q, want %q", tc.rev, got, tc.want)
+		defer os.RemoveAll(filepath.Dir(tmp))
+		if filepath.Base(tmp) != "rev-1.1-doc.pdf" {
+			t.Errorf("temp name = %q, want rev-1.1-doc.pdf", filepath.Base(tmp))
 		}
-	}
-	if _, err := catRevision(executor, "doc.pdf", "9.9"); err == nil {
-		t.Error("catRevision of a missing revision returned no error")
-	}
+		if got, _ := os.ReadFile(tmp); !bytes.Equal(got, rev1) {
+			t.Errorf("temp file bytes = %q, want %q", got, rev1)
+		}
 
-	// The temp file carries the same bytes under a revision-labelled name.
-	tmp, err := extractRevToTemp(executor, "doc.pdf", "1.1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(filepath.Dir(tmp))
-	if filepath.Base(tmp) != "rev-1.1-doc.pdf" {
-		t.Errorf("temp name = %q, want rev-1.1-doc.pdf", filepath.Base(tmp))
-	}
-	if got, _ := os.ReadFile(tmp); !bytes.Equal(got, rev1) {
-		t.Errorf("temp file bytes = %q, want %q", got, rev1)
-	}
-
-	// The log entry shows a size note, not the binary content.
-	last := executor.Log.Last()
-	if last == nil {
-		t.Fatal("no command was logged")
-	}
-	if strings.Contains(last.Stdout, "%PDF") || !strings.Contains(last.Stdout, "bytes of file content") {
-		t.Errorf("logged stdout should be a size note, got %q", last.Stdout)
-	}
+		// The log entry shows a size note, not the binary content.
+		last := executor.Log.Last()
+		if last == nil {
+			t.Fatal("no command was logged")
+		}
+		if strings.Contains(last.Stdout, "%PDF") || !strings.Contains(last.Stdout, "bytes of file content") {
+			t.Errorf("logged stdout should be a size note, got %q", last.Stdout)
+		}
+	})
 }

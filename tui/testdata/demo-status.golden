@@ -1,0 +1,35 @@
+banner: Status: 21 files with changes (dry-run, nothing pulled)
+
+counters
+  .            7M 1C 1R 2A 1U 9?
+  docs         5M 1C 1R 1A 1?
+  src          2M 1A 1U 2?
+
+stale
+  <demo>/cvsroot/demo/legacy
+  legacy
+
+status
+  ?  -dashfile.txt
+  ?  .cvsignore
+  ?  build
+  ?  docs/CONTRIBUTING.md
+  A  docs/TODO.md
+  M  docs/Zusammenfassung Größe.txt
+  M  docs/alte Entwürfe/Konzept v1.txt
+  M  docs/crlf.txt
+  M  docs/no-newline.txt
+  M  docs/notes-de.txt
+  C  docs/notes.txt
+  R  docs/old-spec.md
+  ?  experiments
+  M  src/big.txt
+  ?  src/ein-sehr-langer-dateiname-der-die-spalte-sprengt-und-weitergeht.go
+  A  src/feature.go
+  M  src/longline.txt
+  ?  src/scratch.go
+  U  src/util.go
+  ?  tests
+  ?  tief
+
+files with a working revision: 18

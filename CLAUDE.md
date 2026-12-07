@@ -57,7 +57,7 @@ The user-initiated status refresh (`s`) fans out the dry-run update and the per-
 
 ## Testing
 
-CVS parsers are pure functions (string → struct) and should have table-driven unit tests. End-to-end testing uses `scripts/demo.py` (run via `make demo`), which creates a self-contained local CVS repository with every status the TUI cares about plus a real merge conflict — no server required.
+CVS parsers are pure functions (string → struct) and should have table-driven unit tests. End-to-end testing uses `scripts/demo.py` (run via `make demo`), which creates a self-contained local CVS repository with every status the TUI cares about plus a real merge conflict — no server required. `TestDemoCopyStatus` (`tui/demo_test.go`) builds that copy and compares the status after a refresh with `tui/testdata/demo-status.golden`; after a deliberate change to the demo, rewrite it with `go test ./tui/ -run TestDemoCopyStatus -update`. Tests that need a real repository get it from `cvsSandbox` (`tui/revert_test.go`) and run through `inBothAccessModes`: once reaching the repository by its path, once through cvs's client/server protocol (`:fork:`). Both kinds skip under `-short`.
 
 ## Language
 

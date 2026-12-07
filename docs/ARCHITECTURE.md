@@ -397,6 +397,14 @@ in `USER_GUIDE.md`.
 - **End-to-end** uses `scripts/demo.py` (`make demo`) which generates a
   self-contained CVS working copy with M / C / A / R / ? statuses and
   multiple revisions. No server required.
+  `TestDemoCopyStatus` (`tui/demo_test.go`) builds the same copy and
+  compares its status after a refresh with
+  `tui/testdata/demo-status.golden` (about a minute; not under
+  `-short`).
+- **Tests with a real repository** get it from `cvsSandbox`
+  (`tui/revert_test.go`) and run twice through `inBothAccessModes`:
+  reaching the repository by its path, and through cvs's client/server
+  protocol with the server started on the same machine (`:fork:`).
 - **TUI** tests live next to the code in `tui/*_test.go`: model and
   key-handling tests on a fixture working copy, golden files for key
   bar and help (`tui/testdata/`), and tests that drive revert, update

@@ -97,6 +97,13 @@ func goneDirSandbox(t *testing.T, access string) *App {
 		t.Fatal(err)
 	}
 
+	return realCvsApp(wc, cvsBin)
+}
+
+// realCvsApp is an App on the working copy wc that runs the real cvs
+// binary: enough of it for the status messages to be handled and the
+// tree to be read, without a terminal.
+func realCvsApp(wc, cvsBin string) *App {
 	cmdLog := cvs.NewCommandLog(50)
 	app := &App{
 		exec:       cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cmdLog),

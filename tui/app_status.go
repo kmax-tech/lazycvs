@@ -330,7 +330,8 @@ func unansweredSummary(unanswered map[string]error, skip func(dir string) bool) 
 	return label, unanswered[dirs[0]], true
 }
 
-func sortedKeys(m map[string]error) []string {
+// sortedKeys returns the keys of m in sorted order.
+func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)

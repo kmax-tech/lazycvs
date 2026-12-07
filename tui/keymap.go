@@ -81,13 +81,17 @@ func (m App) keyContext() keyContext {
 	// carries it — not from resolveFileStatus, which stats the disk.
 	// The keybar re-renders on every frame; it may not read files.
 	switch m.activeTab {
+	// The cases are those of selectedFilePath; only the source of the
+	// status differs (the row, for the reason above).
 	case TabTree, TabFavorites:
 		if m.focus == PanelRight && m.filesLayout != LayoutDiff {
 			if f := m.filelist.SelectedFile(); f != nil {
 				ctx.status, ctx.isFile = f.Status, true
 			}
-		} else if node := m.tree.SelectedNode(); node != nil && !node.IsDir {
-			ctx.status, ctx.isFile = node.Status, true
+		} else if m.activeTab == TabTree {
+			if node := m.tree.SelectedNode(); node != nil && !node.IsDir {
+				ctx.status, ctx.isFile = node.Status, true
+			}
 		}
 	case TabMarked:
 		if f := m.markedTab.SelectedFile(); f != nil {
@@ -96,7 +100,9 @@ func (m App) keyContext() keyContext {
 		ctx.commitInput = m.markedTab.mode == MarkedCommit && m.markedTab.input.Focused()
 	case TabHistory:
 		if path := m.history.Path(); path != "" {
-			ctx.status, ctx.isFile = m.resolveFileStatus(path), true
+			// statusMap, not resolveFileStatus: no disk reads per
+			// frame, and a file with a history is one cvs tracks.
+			ctx.status, ctx.isFile = m.statusMap[path], true
 		}
 		ctx.histMode = m.history.mode
 		ctx.compare = m.history.HasCompare() || m.history.vsWorking
@@ -107,7 +113,9 @@ func (m App) keyContext() keyContext {
 
 	for path := range m.filelist.marked {
 		ctx.marked++
-		switch m.resolveFileStatus(path) {
+		// statusMap for the same reason: the key bar is rendered on
+		// every frame and must not read the disk once per mark.
+		switch m.statusMap[path] {
 		case "M", "C":
 			ctx.markedRevertable++
 		case "?":

@@ -327,10 +327,7 @@ func (m *TreeModel) applyStatusToNodes(nodes []*TreeNode, statusMap map[string]s
 			}
 			// Add statusMap entries under this directory not covered by any
 			// loaded child. This handles untracked files and unloaded subdirs.
-			prefix := n.Path + "/"
-			if n.Path == "." {
-				prefix = ""
-			}
+			prefix := dirPrefix(n.Path)
 			for path, status := range statusMap {
 				if !strings.HasPrefix(path, prefix) {
 					continue
@@ -680,7 +677,7 @@ func scanDir(workDir, relPath string) []*TreeNode {
 			Name:    name,
 			Path:    path,
 			IsDir:   e.IsDir(),
-			Ignored: !entryTracked && matchesIgnore(name, ignorePatterns),
+			Ignored: isIgnoredEntry(name, entryTracked, ignorePatterns),
 		}
 
 		if !e.IsDir() {

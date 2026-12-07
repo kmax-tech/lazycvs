@@ -136,10 +136,7 @@ func (m *App) openCommitDialog() tea.Cmd {
 // dirPath. If all are already marked, it unmarks them; otherwise it
 // marks any that aren't yet marked.
 func (m *App) toggleDirFiles(dirPath string) {
-	prefix := dirPath + "/"
-	if dirPath == "." {
-		prefix = ""
-	}
+	prefix := dirPrefix(dirPath)
 	// Collect candidates from two sources:
 	//   1. statusMap entries under the prefix — covers M/C/?/A/R/U files
 	//      that cvs status reported.

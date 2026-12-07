@@ -338,27 +338,7 @@ func (m *App) handleGlobalKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 func (m *App) delegateKey(msg tea.KeyMsg) tea.Cmd {
 	// File action keys (work when a file is focused in tree or filelist)
 	if m.focus == PanelLeft || m.focus == PanelRight {
-		var selectedFile *cvs.FileEntry
-		var selectedPath string
-
-		if m.activeTab == TabMarked {
-			selectedPath = m.markedTab.SelectedPath()
-		} else if m.activeTab == TabHistory {
-			// In History the "selected file" is the file whose log is loaded —
-			// regardless of which row the cursor is on, file-actions like E
-			// (external diff) and e (edit) operate on this file.
-			selectedPath = m.history.Path()
-		} else if m.focus == PanelRight && !(m.activeTab == TabTree && m.filesLayout == LayoutDiff) {
-			selectedFile = m.filelist.SelectedFile()
-			if selectedFile != nil {
-				selectedPath = selectedFile.Path
-			}
-		} else if m.activeTab == TabTree {
-			node := m.tree.SelectedNode()
-			if node != nil && !node.IsDir {
-				selectedPath = node.Path
-			}
-		}
+		selectedPath := m.selectedFilePath()
 
 		switch {
 		case key.Matches(msg, keys.Diff) && m.activeTab != TabHistory && selectedPath != "" && !fs.IsBinary(filepath.Join(m.exec.WorkDir, selectedPath)):

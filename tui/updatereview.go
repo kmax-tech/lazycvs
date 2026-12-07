@@ -204,13 +204,10 @@ func (r updateReview) barText(label string) string {
 // size, or false when it is not on disk (a file that exists only on
 // the server).
 func (r updateReview) listing(sizeOf func(path string) (int64, bool)) (dir string, files []cvs.FileEntry, subDirs []SubDirGroup) {
-	prefix := r.target + "/"
-	if r.target == "." || r.target == "" {
-		prefix = ""
-	}
+	prefix := dirPrefix(r.target)
 	groups := make(map[string]*SubDirGroup)
 	for path, code := range r.entries {
-		if !strings.HasPrefix(path, prefix) {
+		if !pathUnder(r.target, path) {
 			continue
 		}
 		size, onDisk := sizeOf(path)
@@ -228,14 +225,7 @@ func (r updateReview) listing(sizeOf func(path string) (int64, bool)) (dir strin
 			groups[name] = g
 		}
 		g.Files = append(g.Files, entry)
-		switch code {
-		case "U":
-			g.Counts.Updated++
-		case "M":
-			g.Counts.Modified++
-		case "C":
-			g.Counts.Conflict++
-		}
+		addStatusToCount(&g.Counts, code)
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	for _, g := range groups {
@@ -535,14 +525,12 @@ func (m *App) reviewRefusal() tea.Cmd {
 // names are set, and codes it could have named (M, C, U, ?) but no
 // longer does are dropped below target. Statuses a dry run does not
 // report (A, R) and the working revisions (baseRevMap) are left alone.
-// Side effects: mutates statusMap, refreshes tree, favorites and the
-// Marked tab.
+// Side effects: mutates statusMap and tells its consumers
+// (statusChanged).
 func (m *App) applyDryRun(target string, dry *cvs.UpdateResult) {
 	codes := dryRunCodes(dry)
-	prefix := target + "/"
-	whole := target == "." || target == ""
 	for path, code := range m.statusMap {
-		if !whole && !strings.HasPrefix(path, prefix) {
+		if !pathUnder(target, path) {
 			continue
 		}
 		if _, named := codes[path]; named {
@@ -556,9 +544,7 @@ func (m *App) applyDryRun(target string, dry *cvs.UpdateResult) {
 	for path, code := range codes {
 		m.statusMap[path] = code
 	}
-	m.tree.RefreshStatus(m.statusMap, m.staleDirs)
-	m.favorites.UpdateCounts(m.statusMap)
-	m.markedTab.Refresh(m.filelist.marked, m.resolveFileStatus)
+	m.statusChanged()
 }
 
 // dryRunCodes maps every file a dry run names to its status code. The

@@ -106,19 +106,9 @@ func (m *FavoritesModel) UpdateCounts(statusMap map[string]string) {
 	for i := range m.favorites {
 		fav := &m.favorites[i]
 		fav.Counts = StatusCounts{}
-		prefix := fav.Config.Path + "/"
 		for path, status := range statusMap {
-			if strings.HasPrefix(path, prefix) || path == fav.Config.Path {
-				switch status {
-				case "M":
-					fav.Counts.Modified++
-				case "C":
-					fav.Counts.Conflict++
-				case "U", "P":
-					fav.Counts.Updated++
-				case "?":
-					fav.Counts.Untracked++
-				}
+			if path == fav.Config.Path || pathUnder(fav.Config.Path, path) {
+				addStatusToCount(&fav.Counts, status)
 			}
 		}
 	}

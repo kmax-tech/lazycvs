@@ -713,7 +713,17 @@ func (m *App) applyStatuses(toClear []string, statuses []cvs.FileStatus) {
 			m.baseRevMap[fs.Path] = fs.WorkingRev
 		}
 	}
+	m.statusChanged()
+}
+
+// statusChanged brings everything that shows a copy of the status in
+// line with statusMap: the tree's nodes and counts, the favorites'
+// counts, the Marked tab's rows, the History tab's working-copy row.
+// Call it after every change of statusMap; the file pane is rebuilt by
+// the caller, which knows whether its directory is affected.
+func (m *App) statusChanged() {
 	m.tree.RefreshStatus(m.statusMap, m.staleDirs)
+	m.favorites.UpdateCounts(m.statusMap)
 	m.markedTab.Refresh(m.filelist.marked, m.resolveFileStatus)
 	m.refreshHistoryWorkingState()
 }
@@ -1135,10 +1145,8 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Recursive scan covers msg.dir and every descendant; drop
 			// every existing statusMap entry under that subtree before
 			// merging so removed/cleaned files disappear.
-			prefix := msg.dir + "/"
-			rootScope := msg.dir == "."
 			for path := range m.statusMap {
-				if rootScope || path == msg.dir || strings.HasPrefix(path, prefix) {
+				if path == msg.dir || pathUnder(msg.dir, path) {
 					toClear = append(toClear, path)
 				}
 			}
@@ -1146,7 +1154,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// targeted scan (with a fresher epoch) is the only one
 			// that can override us.
 			for d := range m.dirEpoch {
-				if rootScope || d == msg.dir || strings.HasPrefix(d, prefix) {
+				if d == msg.dir || pathUnder(msg.dir, d) {
 					m.dirEpoch[d] = msg.epoch
 				}
 			}
@@ -1208,11 +1216,8 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for dir := range m.dirEpoch {
 				m.dirEpoch[dir] = msg.epoch
 			}
-			m.tree.RefreshStatus(m.statusMap, m.staleDirs)
-			m.favorites.UpdateCounts(m.statusMap)
+			m.statusChanged()
 			m.updateFileList()
-			m.markedTab.Refresh(m.filelist.marked, m.resolveFileStatus)
-			m.refreshHistoryWorkingState()
 			changes := len(m.statusMap)
 			notifyCmd := m.setResult(fmt.Sprintf("Status: %s with changes (dry-run, nothing pulled)", countLabel(changes, "file")), true)
 			return m, notifyCmd

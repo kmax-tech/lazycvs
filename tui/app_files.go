@@ -183,8 +183,10 @@ func resolveListingStatus(name, status string, tracked map[string]bool, ignorePa
 	if status == "" && tracked != nil && !tracked[name] {
 		status = "?"
 	}
-	ignored := (status == "" || status == "?") && matchesIgnore(name, ignorePatterns)
-	return status, ignored
+	// A status other than "" or "?" (M, A, R, C, U) belongs to a file
+	// cvs knows, as does a name listed in Entries.
+	known := (status != "" && status != "?") || (tracked != nil && tracked[name])
+	return status, isIgnoredEntry(name, known, ignorePatterns)
 }
 
 // updateFileList rebuilds the right-pane file list from the active tab's
@@ -244,10 +246,7 @@ func (m *App) updateFileListForDir(dir string) {
 	// CVS pins stickiness per directory, so the header's branch has to
 	// follow the directory on screen rather than the checkout root.
 	m.sticky = cvs.ReadSticky(filepath.Join(m.exec.WorkDir, dir))
-	prefix := dir + "/"
-	if dir == "." {
-		prefix = ""
-	}
+	prefix := dirPrefix(dir)
 
 	absDir := filepath.Join(m.exec.WorkDir, dir)
 	entries, err := os.ReadDir(absDir)
@@ -282,7 +281,7 @@ func (m *App) updateFileListForDir(dir string) {
 			sg := SubDirGroup{
 				Name:    name,
 				Path:    path,
-				Ignored: !subHasCVS && matchesIgnore(name, ignorePatterns),
+				Ignored: isIgnoredEntry(name, subHasCVS, ignorePatterns),
 			}
 			if node := m.tree.findNode(path); node != nil {
 				sg.Counts = node.Counts
@@ -418,7 +417,8 @@ func (m *App) updateFileListForDir(dir string) {
 
 // selectedFilePath returns the path of the file under cursor in the active
 // tab, or "" if no file is selected (cursor on a dir, no selection, etc.).
-// Mirrors the resolution logic in delegateKey so keybar hints stay in sync.
+// The one answer to "which file is selected": delegateKey acts on it, and
+// keyContext follows the same cases for the key bar.
 func (m App) selectedFilePath() string {
 	switch m.activeTab {
 	case TabMarked:
@@ -437,8 +437,12 @@ func (m App) selectedFilePath() string {
 		}
 		return ""
 	case TabFavorites:
-		if f := m.filelist.SelectedFile(); f != nil {
-			return f.Path
+		// The favorites list on the left holds directories; a file is
+		// selected only with the focus on the file pane.
+		if m.focus == PanelRight {
+			if f := m.filelist.SelectedFile(); f != nil {
+				return f.Path
+			}
 		}
 	}
 	return ""
@@ -455,4 +459,29 @@ func (m *App) selectedTarget() string {
 		return node.Path
 	}
 	return ""
+}
+
+// dirPrefix is what every path below dir starts with: "dir/", and ""
+// for the working copy itself ("." or ""). The one place that knows
+// the root's special case.
+func dirPrefix(dir string) string {
+	if dir == "." || dir == "" {
+		return ""
+	}
+	return dir + "/"
+}
+
+// pathUnder reports whether path lies below dir, at any depth. The
+// directory itself is not below itself.
+func pathUnder(dir, path string) bool {
+	prefix := dirPrefix(dir)
+	return len(path) > len(prefix) && strings.HasPrefix(path, prefix)
+}
+
+// isIgnoredEntry is the one definition of "ignored" for a file or
+// directory in a listing: cvs does not track it and its name matches
+// an ignore pattern. A tracked entry is never ignored, whatever its
+// name — the tree and the file list both ask here.
+func isIgnoredEntry(name string, tracked bool, patterns []string) bool {
+	return !tracked && matchesIgnore(name, patterns)
 }

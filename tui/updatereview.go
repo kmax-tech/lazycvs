@@ -564,7 +564,8 @@ func (m *App) handleReviewKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 			return m.reviewRefusal(), true
 		}
 		if !m.review.hasLocalChanges() {
-			return m.setResult("No local changes in "+label+" for the server to overwrite — u updates", false), true
+			// Information, not a failure: shown in the neutral style.
+			return m.setResult("Nothing to overwrite in "+label+": no file there is changed locally — press u to update", true), true
 		}
 		m.dialog.OpenForceUpdate([]string{m.review.target})
 		return nil, true

@@ -43,7 +43,7 @@ type historyFileUI struct {
 // HistoryModel renders the History tab. It owns only the *current* view
 // (which file is open, where the cursor is, what's in the viewport). All
 // CVS data — revision lists, diffs, file contents — lives in App-owned
-// per-path caches (see App.historyData) and is pushed in via Apply* methods
+// per-path caches (see App.histRevisions, histDiffs, histContents) and is pushed in via Apply* methods
 // from the App handlers. This keeps async results from one file from ever
 // poisoning another file's view: the cache is keyed by the path the result
 // came from, and the model only reflects data for its current path.
@@ -784,7 +784,7 @@ func (m *HistoryModel) SetPendingLabels(fromRev, toRev string) {
 // the model, leaving only the path and per-file UI state. Called by
 // invalidateHistoryCache when the file's CVS state changed under us
 // and the cached projection is stale; the caller is expected to
-// re-dispatch loadHistory so the model gets repopulated.
+// re-dispatch the history stream so the model gets repopulated.
 func (m *HistoryModel) ClearProjection() {
 	m.revisions = nil
 	m.diffData = nil

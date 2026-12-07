@@ -451,8 +451,14 @@ func (m *App) finishForceUpdate(target string, o revertOutcome, err error) tea.C
 
 // reviewAllows lists the keys that stay free during a review: moving
 // around and looking at things. Everything else that is not an answer
-// to the review is refused — the working copy must not change under an
-// open question.
+// to the review is refused — lazycvs itself must not change the
+// working copy under an open question.
+//
+// One deliberate exception: the keys that hand a file to an external
+// program (e/E editor and diff tool, o and Ctrl-o openers) are allowed,
+// because reading a file is part of deciding (Max, 2026-12-07). An
+// editor can save, so the preview is a snapshot; the result after `u`
+// shows what really happened.
 var reviewAllows = []*key.Binding{
 	&keys.Up, &keys.Down, &keys.Left, &keys.Right, &keys.Top, &keys.Bottom,
 	&keys.PageUp, &keys.PageDown, &keys.Enter,
@@ -485,6 +491,8 @@ func (m *App) handleReviewKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 			m.closeReview()
 			return nil, true
 		}
+		// Nothing on disk changed. The counts the dry run put into
+		// statusMap stay: files newer on the server are still newer.
 		m.closeReview()
 		return m.setResult("Update of "+label+" cancelled: nothing changed", true), true
 	case key.Matches(msg, keys.Update):

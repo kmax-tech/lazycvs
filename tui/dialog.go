@@ -79,7 +79,7 @@ type DialogModel struct {
 	recentTitle     string
 	recentDays      int
 	recentDir       string    // queried dir — target for the r-reload round trip
-	recentFetchedAt time.Time // when the underlying cvs history ran (cache age)
+	recentFetchedAt time.Time // when the underlying cvs rlog ran (cache age)
 }
 
 func NewDialogModel() DialogModel {
@@ -315,7 +315,7 @@ func (m *DialogModel) OpenForceUpdate(paths []string) {
 // OpenInTheWay opens the resolution dialog for paths CVS reported as
 // "move away" — local files that blocked the server's version from
 // being pulled. The user picks one action that applies to all paths
-// (move-aside / delete / keep) or edits the first one in $EDITOR.
+// (move-aside / delete / keep).
 func (m *DialogModel) OpenInTheWay(paths []string) {
 	m.kind = DialogInTheWay
 	m.files = paths
@@ -1362,7 +1362,7 @@ func (m DialogModel) viewForceUpdate() string {
 		}
 		b.WriteString("  " + f + "\n")
 	}
-	b.WriteString("\n" + lipgloss.NewStyle().Foreground(colorConflict).Render("Local changes will be lost!") + "\n\n")
+	b.WriteString("\n" + lipgloss.NewStyle().Foreground(colorConflict).Render("Local changes are replaced — copies stay as .#<file>.<rev> / <file>.lazycvs-backup") + "\n\n")
 	b.WriteString(helpStyle.Render("y:confirm  n:cancel"))
 	return b.String()
 }

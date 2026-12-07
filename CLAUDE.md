@@ -32,22 +32,22 @@ The app follows a strict **data/rendering separation**: the CVS layer produces G
   - `parser.go` — Parses `cvs update` output into `UpdateResult` structs
   - `diff.go` — Unified diff parser, side-by-side builder
   - `conflict.go` — Conflict marker parser (`<<<<<<<` / `=======` / `>>>>>>>`), `HasConflictMarkers` precondition check
-  - `log.go` / `annotate.go` / `status.go` — parsers for `cvs log`, `cvs annotate`, `cvs status`
+  - `log.go` / `status.go` — parsers for `cvs log`, `cvs status` (`cvs annotate` output is shown as cvs prints it)
   - `commandlog.go` — Ring buffer with unread-error counter
-- **`tui/`** — Bubble Tea TUI (lazygit-style panels). See [tui_architecture.md](memory/tui_architecture.md) for the file split, message flow, and central commit/remove/update pattern.
+- **`tui/`** — Bubble Tea TUI (lazygit-style panels). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the file split, message flow, and central commit/remove/update pattern.
 - **`fs/`** — filesystem helpers (binary detection, local-vs-server compare)
-- **`config/`** — TOML config via `BurntSushi/toml` (the only external dependency outside charmbracelet/*)
+- **`config/`** — TOML config via `BurntSushi/toml` (with `sahilm/fuzzy` the only external dependencies outside charmbracelet/*)
 - **`scripts/demo.py`** — generates a self-contained CVS working copy with history + a real merge conflict for end-to-end testing
 
 ### CVS Executor
 
-All CVS commands go through a single `CVSExecutor` with an RWMutex: write commands (`add`/`commit`/`remove`) take the exclusive `Lock` via `Run`; read-only commands (`status`/`diff`/`log`/`-n update`) take the shared `RLock` via `RunReadOnly` and can run concurrently. Any new read path that wants to parallelize with another (e.g. the dual fan-out in `refreshStatusUser`) must use `RunReadOnly` or the parallelism is silently defeated by the exclusive lock. Configurable timeout (default 60s) and automatic logging to the `CommandLog` ring buffer that feeds the TUI's Console panel.
+All CVS commands go through a single `CVSExecutor` with an RWMutex (one exception: the History tab streams `cvs log` with its own `exec.Command` in `tui/history.go`, so revisions appear while cvs is still printing): write commands (`add`/`commit`/`remove`) take the exclusive `Lock` via `Run`; read-only commands (`status`/`diff`/`log`/`-n update`) take the shared `RLock` via `RunReadOnly` and can run concurrently. Any new read path that wants to parallelize with another (e.g. the dual fan-out in `refreshStatusUser`) must use `RunReadOnly` or the parallelism is silently defeated by the exclusive lock. Configurable timeout (default 60s) and automatic logging to the `CommandLog` ring buffer that feeds the TUI's Console panel.
 
 The user-initiated status refresh (`s`) fans out the dry-run update and the per-partition `cvs status` worker pool in parallel and merges both results into one `statusRefreshedMsg` (see `refreshStatusUser` in `tui/app_core.go` and `runPartitionScan` in `tui/app_status.go`). The two data sources are complementary: dry-run sees stale dirs + server-side `U` pending; partition scan sees per-file `WorkingRev` (sticky-tag aware, needed for the History `(working)` badge).
 
 ## Tech Stack
 
-- Go 1.22+, stdlib for filesystem and process plumbing (`os/exec`, `path/filepath`)
+- Go 1.24+, stdlib for filesystem and process plumbing (`os/exec`, `path/filepath`)
 - [`charmbracelet/bubbletea`](https://github.com/charmbracelet/bubbletea) — TUI runtime
 - [`charmbracelet/bubbles`](https://github.com/charmbracelet/bubbles) — viewport, textinput, key bindings
 - [`charmbracelet/lipgloss`](https://github.com/charmbracelet/lipgloss) + `x/ansi` — styling, ANSI-aware truncation

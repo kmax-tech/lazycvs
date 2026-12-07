@@ -773,7 +773,7 @@ func (m *App) markedBulkIgnore(paths []string) tea.Cmd {
 	return m.refreshStatusForPaths(paths)
 }
 
-// doUpdatePaths runs `cvs update -d` on the given paths. Returns
+// doUpdatePaths runs `cvs update -d -P` on the given paths. Returns
 // updateDoneMsg with success/error and any in-the-way paths CVS
 // reported; the handler in App.Update shows a banner, dispatches the
 // follow-up status refresh, and (if needed) opens DialogInTheWay.

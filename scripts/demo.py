@@ -8,7 +8,7 @@ cd into and launch lazycvs against to exercise every TUI feature: status
 markers, history, diff, blame, compare, external diff/merge tools.
 
 Usage:
-    scripts/demo.py [destination-dir]    # default: ./lazycvs-demo
+    scripts/demo.py [destination-dir]    # default: ./_lazycvs-demo
 
 Re-running blows the destination away — safe for repeated tests.
 

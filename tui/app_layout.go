@@ -141,8 +141,8 @@ func (m App) View() string {
 	}
 
 	// Bootstrap mode: skip the full TUI chrome and render only the
-	// centered DialogCheckout overlay. The dialog renderer below
-	// (renderDialog) draws on top of the rest; here we just provide
+	// centered DialogCheckout overlay. The dialog overlay below
+	// draws on top of the rest; here we just provide
 	// an empty backdrop so the dialog has clean space.
 	if m.setupMode {
 		dialog := m.dialog.View()

@@ -447,7 +447,7 @@ across sessions:
 
 ## History tab in depth
 
-Open with `4` (or `d` on a file in another tab). Left panel is the
+Open with `4`. Left panel is the
 revisions list, right panel is the diff or content viewer.
 
 ### Working copy as a row
@@ -585,9 +585,8 @@ Files with status `C`:
   REMOTE / MERGED). Configure via `[editor] merge_tool = "meld"` or any
   preset (`kdiff3`, `vimdiff`, `nvimdiff`, `vscode`, `opendiff`,
   `bcompare`).
-- The "Merge" dialog (also accessible via `M`) lets you pick local /
-  remote / both for individual conflict regions if you don't want to
-  spawn an external tool.
+- Without a merge tool, open the file in your editor (`e`) and remove
+  the conflict markers by hand.
 - Once resolved, `c` commits the merge. lazycvs blocks the commit if any
   marked file still contains `<<<<<<< / =======` markers and surfaces the
   reason in a banner.
@@ -638,7 +637,7 @@ Other platforms: `$XDG_CONFIG_HOME/lazycvs/config.toml`
 [cvs]
 binary       = "cvs"                       # cvs binary
 default_path = "~/work/my-cvs-checkout"    # fallback when cwd isn't a CVS WC
-timeout      = "60s"                       # per-command timeout
+timeout      = 60                          # per-command timeout, in seconds
 expected_encoding = "latin1"               # repo text encoding ("latin1" or
                                            # "utf8"). Steers the yellow
                                            # "[ENC]" tag after a file name
@@ -670,7 +669,6 @@ console_height = 6                         # height of the console *when
                                            # nothing to report.
 
 [editor]
-editor       = "vim"                       # also reads $EDITOR
 diff_tool    = "meld"                      # E key
 merge_tool   = "meld"                      # M key (conflicts + revision pairs)
 alt_open     = "emacsclient -n"            # Ctrl-o: alternate opener, launched
@@ -692,8 +690,13 @@ alt_open     = "emacsclient -n"            # Ctrl-o: alternate opener, launched
 # diff_command  = "my-tool $LEFT $RIGHT"
 # merge_command = "my-tool $BASE $LOCAL $REMOTE -o $MERGED"
 
-[favorites]
-dirs = ["src/main", "docs", "tests/integration"]
+[[favorites.dirs]]                         # one block per favorite
+name = "main"
+path = "src/main"
+
+[[favorites.dirs]]
+name = "docs"
+path = "docs"
 ```
 
 ## Common workflows
@@ -705,7 +708,7 @@ dirs = ["src/main", "docs", "tests/integration"]
 4. `c` to commit marked
 
 **Review what changed in a commit**
-1. `4` (or `d` on the file) → History tab
+1. Cursor on the file, `4` → History tab
 2. Cursor on the commit's revision → Diff mode shows what changed in it
 3. `p` for side-by-side if the diff is wide
 
@@ -723,8 +726,9 @@ dirs = ["src/main", "docs", "tests/integration"]
 **Conflict resolution**
 1. `1` → Tree, look for `C` status
 2. Move cursor onto the file
-3. `M` to open the configured merge tool, or
-4. `c` then resolve conflict markers in `$EDITOR`, then `c` again
+3. `M` to open the configured merge tool, or `e` to remove the
+   conflict markers in `$EDITOR`
+4. `c` to commit — refused while the file still holds markers
 
 **Discard local edits + conflicts in bulk** (take server's version for everything)
 
@@ -732,9 +736,9 @@ Mark the files you want to drop (Files tab + `space` / `A`), switch to
 `3:Marked`, and press `r`. lazycvs runs `cvs update -C` over every M and
 C entry in the marked set, replacing each file with the server's
 revision and clearing conflict markers. A backup of each file's
-pre-revert content lands next to it as `<name>.lazycvs-backup`. No
-per-file confirmation prompt — the marked set IS the confirmation, so
-unmark anything you want to keep before pressing `r`.
+pre-revert content lands next to it as `<name>.lazycvs-backup`. `r`
+asks once for the whole set, not per file — unmark anything you want
+to keep before confirming.
 
 **Move files into a new subfolder** (CVS has no `mv`, so it's a remove + add)
 
@@ -745,9 +749,10 @@ were edited or because the working tree changed) and the new
 subfolder won't show up in CVS at all until added. With identical
 content on both sides the resolution is two commits:
 
-1. `1` → Tree, cursor on the new subfolder → `a` to add the directory
-2. Open the subfolder, `A` (mark all) → `a` to add the files
-3. `c` → commit ("Move foo into subfolder/")
+1. `1` → Tree, open the new subfolder, `A` to mark all its files
+2. `c` → commit ("Move foo into subfolder/") — lazycvs runs `cvs add`
+   for the directory and for every marked `?` file before it commits
+3. (nothing to add by hand: `a` adds only the one file under the cursor)
 4. Cursor on the old root copies (the `M` rows) → `D` to remove
 5. `c` → commit ("Remove foo from root after move")
 

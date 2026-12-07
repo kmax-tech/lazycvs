@@ -72,7 +72,7 @@ func (m *App) workingCopyIsDirty(path string) bool {
 // call this after a successful cvs operation.
 //
 // If the user is currently viewing one of the affected files, also
-// dispatches loadHistory immediately so the right pane refreshes
+// dispatches the history stream immediately so the right pane refreshes
 // without waiting for them to navigate away and back.
 func (m *App) invalidateHistoryCache(paths []string) tea.Cmd {
 	var cmds []tea.Cmd

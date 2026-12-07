@@ -146,7 +146,7 @@ func (m *App) switchWorkDir(abs string) tea.Cmd {
 // every mark, prefixed with the old root's path under the new one;
 // otherwise only the marks that lie inside newRoot survive and the rest
 // are counted in dropped. Both roots are resolved through symlinks
-// first, as followTarget does: the executor's WorkDir may carry the
+// first, as rerootTarget does: the executor's WorkDir may carry the
 // spelling the user typed (/tmp/…) while the followed path arrives
 // resolved (/private/tmp/… on macOS), and the two must still line up.
 func rebaseMarks(marked map[string]bool, oldRoot, newRoot string) (kept map[string]bool, dropped int) {

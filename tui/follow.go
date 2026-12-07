@@ -38,8 +38,7 @@ type FollowMsg struct{ Path string }
 // parent for a file, and must carry CVS/Root; rel is what to select
 // under it ("." for the root itself, the file's name otherwise). ok is
 // false for anything else — a relative path, a path that vanished, a
-// directory outside any checkout. Symlinks are resolved as in
-// followTarget, so the root the app switches to is canonical.
+// directory outside any checkout. Symlinks are resolved, so the root the app switches to is canonical.
 func rerootTarget(path string) (root, rel string, ok bool) {
 	if !filepath.IsAbs(path) {
 		return "", "", false

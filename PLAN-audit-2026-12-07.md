@@ -1,6 +1,6 @@
 # Plan: Die sieben Punkte des Audits vom 2026-12-07 beheben
 
-**Stand:** 2026-12-07 · Schritt 5 von 7 · arbeitet
+**Stand:** 2026-12-07 · Schritt 6 von 7 · arbeitet
 
 **Ziel.** Die Fehler und Doppelungen aus `dev/AUDIT-2026-12-07.md` sind behoben; ein abgelehnter Commit wird als Fehler gemeldet, die Update-Ansicht hängt nicht mehr und zeigt nachgeholte Dateien richtig, die Doku stimmt, und `make check` läuft vor jedem Commit auf dem Stand, der committet wird.
 
@@ -12,8 +12,8 @@
 2. ✓ Ein gescheiterter Probelauf und gescheiterte Status-Scans (`s`, Start-Scan, Verzeichnis-Scan, markierte Dateien) sind Fehler mit Meldung; die Statustabelle bleibt stehen (B2, H2).
 3. ✓ Update-Ansicht: alle Phasenwechsel stehen in `tui/updatereview.go` (`beginForcedRun`, `dropReview`); der zweite Lauf nach „Datei im Weg" erreicht die Ansicht (`takesRerun`); „Server gewinnt" aus der Vorschau endet immer (`awaits`); der Fehlertext nennt „Server version" und zählt richtig; eine Fehlermeldung statt zwei (B3, B4, K1, K4). K3 verworfen: `Tab`/`Shift-Tab` wechseln den Fokus zwischen den Bereichen, nicht den Tab; die Tab-Tasten 1–4 und der Mausklick waren schon gesperrt.
 4. ✓ Statusabfragen über den Auflöser `resolveFileStatus`: neun direkte Zugriffe auf die Statustabelle ersetzt (`i`, Merge-Taste, Revert, Restore, Commit-Sperre bei Konflikt, Tastenleiste, History); `i` wirkt, wo es angeboten wird (B5, H3).
-5. → Doku nachziehen (B6 und die Liste in `dev/AUDIT-2026-12-07-drift.md`), dazu K2, K5, K6.
-6. ○ Übrige Doppelungen: je eine Funktion für „gewählte Datei", „Abnehmer nachziehen", „ignoriert", „Code zählen", „liegt unter Ordner" (H4–H8).
+5. ✓ Doku: Beispielkonfiguration lädt (Test `TestUserGuideExampleLoads`), `CLAUDE.md`, `docs/ARCHITECTURE.md`, Handbuch-Abläufe, veraltete Kommentare, `notes-design.md` als veraltet markiert; K2, K5, K6 (Kommentare, Satz in der Rückfrage). Dabei gefunden und im Code behoben statt in der Doku: `lazycvs <datei>` landet jetzt auf der Datei (Commit `3ac4ef1`).
+6. → Übrige Doppelungen: je eine Funktion für „gewählte Datei", „Abnehmer nachziehen", „ignoriert", „Code zählen", „liegt unter Ordner" (H4–H8).
 7. ○ `make check` als Git-Hook.
 
 ## Entscheidungen
@@ -29,3 +29,4 @@
 - Geprüft, Schritt 2: `TestStatusRefreshWithoutRepositoryIsAnError` (echtes cvs, Repository weg) und `TestFailedStatusScanKeepsTheStatus` waren rot, sind grün; `go test ./...` Exit 0.
 - Geprüft, Schritt 3: `TestReviewTakesTheRerunForBlockedFiles`, `TestForceUpdateFromPreviewAlwaysEndsTheRun` und zwei Fälle in `TestReviewBarText` waren rot, sind grün; außerhalb von `tui/updatereview.go` schreibt nichts mehr `review` (grep); `go test ./...` Exit 0. Nicht im Pseudo-Terminal nachgefahren.
 - Geprüft, Schritt 4: `TestIgnoreWorksOnUnknownFileInNewDirectory` war rot, ist grün; `go test ./...` Exit 0.
+- Geprüft, Schritt 5: `TestUserGuideExampleLoads` rot gegen das alte Handbuch, grün gegen das neue; `TestFileArgument` war rot; Dateiauswahl und Start-Scan im Pseudo-Terminal gesehen; `go test ./...` Exit 0. Nicht jede der 24 Doku-Stellen einzeln gegengelesen nach der Korrektur.

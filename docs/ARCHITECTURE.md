@@ -25,7 +25,6 @@ fit together. Companion to [`USER_GUIDE.md`](USER_GUIDE.md).
               │                             ├── status.go    (cvs status)
               │                             ├── log.go       (cvs log)
               │                             ├── diff.go      (cvs diff)
-              │                             ├── annotate.go  (cvs annotate)
               │                             ├── conflict.go  (merge markers)
               │                             ├── executor.go  (subprocess)
               │                             └── encoding.go  (Latin-1 → UTF-8)
@@ -81,8 +80,10 @@ All `cvs` invocations go through one `*cvs.CVSExecutor`
 - **Unread-error counter** — failures increment a counter that surfaces
   in the tab bar as `⚠ N`. Focusing the console resets it.
 
-This is the only path from lazycvs to the cvs binary. No code calls
-`exec.Command` directly for `cvs`.
+This is the path from lazycvs to the cvs binary, with one exception:
+the History tab streams `cvs log` through its own `exec.Command`
+(`runHistoryStream` in `tui/history.go`), so revisions appear while cvs
+is still printing.
 
 ## App: the top-level Bubble Tea model
 
@@ -155,7 +156,7 @@ cache slot regardless of what's on screen.
 Example for the History tab:
 
 ```
-User opens History on foo.go      tea.Cmd: loadHistory("foo.go")
+User opens History on foo.go      tea.Cmd: startHistoryStream("foo.go")
                                     │
                                     ▼  (background)
                                cvs log foo.go
@@ -174,7 +175,7 @@ User switches back to foo.go    openHistoryFor("foo.go")
 ```
 
 This is implemented across:
-- `tui/history.go` — message types, async commands (`loadHistory`,
+- `tui/history.go` — message types, async commands (`startHistoryStream`,
   `loadRevisionDiff`, `loadWorkingDiff`, `loadRevisionContent`,
   `loadBlame`)
 - `tui/app_core.go` — `historyLoadedMsg` / `historyContentMsg` /
@@ -359,18 +360,23 @@ flag is display-only: commit, add, and diff are never gated on it.
 
 ## Key dispatch
 
-Three layers, in priority order, each handled in `tui/app_keys.go`:
+Five steps, in priority order; `handleKey` in `tui/app_core.go` is the
+chain:
 
-1. **Commit input** — when the Marked tab has focus on the right
-   panel and the input is focused, almost every key goes through it.
-   `Esc` blurs.
-2. **Global keys (`handleKeyPriority` + `handleGlobalKey`)** — `q`,
-   `Tab`, `Tab1-4`, `[` `]` `Ctrl-J`, `?`, `s`, `u`, `U`, `Esc`,
-   `h`/`l` for collapse / focus, etc.
-3. **Per-tab / per-panel delegate (`delegateKey`)** — file actions
-   (`c`/`r`/`D`/`e`/`E`/`M`/`a`/`i`/`d`/`o`/`p`), navigation (`space`
-   for marking, `A` for mark-all), and routing into the active model's
-   `Update`.
+1. **Commit input** (`handleCommitInput`) — when the Marked tab has
+   focus on the right panel and the input is focused, almost every key
+   goes through it. `Esc` blurs.
+2. **Overlays** (`handleKeyPriority`) — an open dialog, then the search
+   field, take every key.
+3. **Update review** (`handleReviewKey` in `tui/updatereview.go`) —
+   while a review is open: `u`, `U`, `Esc` answer it, the keys in
+   `reviewAllows` pass through, the rest are refused.
+4. **Global keys** (`handleGlobalKey`) — `q`, `Tab`, `1`–`4`, `Ctrl-j`,
+   `?`, `s`, `u`, `U`, `Esc`, etc.
+5. **Per-tab / per-panel delegate** (`delegateKey`) — file actions
+   (`c`/`r`/`D`/`e`/`E`/`M`/`a`/`i`/`d`/`o`), navigation (`space` for
+   marking, `A` for mark-all, `h`/`l`), and routing into the active
+   model's `Update`.
 
 The History tab has a small twist: mode-toggle keys
 (`p` / `d` / `b` / `w` / `space` / `Enter`) work from either panel.
@@ -391,19 +397,20 @@ in `USER_GUIDE.md`.
 - **End-to-end** uses `scripts/demo.py` (`make demo`) which generates a
   self-contained CVS working copy with M / C / A / R / ? statuses and
   multiple revisions. No server required.
-- **TUI** has no automated tests; the demo + manual exploration is the
-  current strategy. Adding bubbletea snapshot tests is feasible if the
-  cost vs benefit ever shifts.
+- **TUI** tests live next to the code in `tui/*_test.go`: model and
+  key-handling tests on a fixture working copy, golden files for key
+  bar and help (`tui/testdata/`), and tests that drive revert, update
+  and commit against a real local cvs repository (`cvsSandbox`; skipped
+  when no `cvs` binary is installed).
 
 ## Tech stack
 
-- Go 1.22+, stdlib for filesystem and process plumbing
+- Go 1.24+, stdlib for filesystem and process plumbing
 - [`charmbracelet/bubbletea`](https://github.com/charmbracelet/bubbletea) — TUI runtime
 - [`charmbracelet/bubbles`](https://github.com/charmbracelet/bubbles) — viewport, textinput
 - [`charmbracelet/lipgloss`](https://github.com/charmbracelet/lipgloss) + `x/ansi` — styling
 - [`sahilm/fuzzy`](https://github.com/sahilm/fuzzy) — fuzzy file finder
 - [`BurntSushi/toml`](https://github.com/BurntSushi/toml) — config parsing
-- [`atotto/clipboard`](https://github.com/atotto/clipboard) — copy from console
 - The system `cvs` binary (1.11+) — invoked via `os/exec`
 
 ## Issue notes
@@ -429,7 +436,7 @@ current shape.
 
 | If you're looking for...                       | Look in                |
 |------------------------------------------------|------------------------|
-| Add a new key binding                          | `tui/keys.go` + handler in `tui/app_keys.go` |
+| Add a new key binding                          | `tui/keys.go`, an entry in `keyRegistry` (`tui/keymap.go`), handler in `tui/app_keys.go` |
 | Add a new tab                                  | `tui/app_core.go` (Tab const) + layout in `app_layout.go` |
 | Change how a `cvs` command is parsed           | `cvs/<command>.go` + tests |
 | Change how the file list is rendered           | `tui/filelist.go`      |

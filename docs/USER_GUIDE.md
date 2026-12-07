@@ -73,7 +73,13 @@ not a dialog, so a large update stays readable:
   ignored"), so what the update does below it is not previewed. If the
   directory already exists locally — its bookkeeping in the parent's
   `CVS/Entries` is missing — the files in it can turn out to be in the
-  way once the update runs. It starts flat; `f` groups by directory.
+  way once the update runs — and again on every later update, because
+  cvs keeps taking the directory for a new one. lazycvs repairs that
+  case itself: when such a directory has its own `CVS/Repository`
+  matching the parent's, `u` (and `U`) first add the missing line
+  `D/<name>////` to the parent's `CVS/Entries` (previous content kept as
+  `Entries.lazycvs-backup`, the step shown in the console), then update.
+  It starts flat; `f` groups by directory.
 - The key bar's second line asks the question:
   `Update src/ — 12 U · 3 M · 1 C  u:update  U:server wins  esc:cancel`.
   `u` runs `cvs update -d -P`. `U`, offered when files are changed

@@ -403,6 +403,9 @@ func (m *App) beginForcedRun(paths []string) tea.Cmd {
 	target := paths[0]
 	switch {
 	case m.review.phase == reviewPreview && target == m.review.target:
+		// A failure to register is in the console; the force update
+		// still runs and reports what it could do.
+		_ = m.registerLostSubdirs()
 		m.review.phase = reviewRunning
 		m.review.forced = true
 		m.review.started = time.Now()
@@ -447,8 +450,36 @@ func (m *App) dropReview() {
 	m.review = updateReview{}
 }
 
+// registerLostSubdirs repairs, before an update runs, every directory
+// the preview lists as skipped (+) that is in fact checked out and only
+// missing from its parent's CVS/Entries (see subdirs.go). Each repair
+// is a line in the console. Returns the first failure.
+// Side effects: writes CVS/Entries of the parent directories.
+func (m *App) registerLostSubdirs() error {
+	var dirs []string
+	for path, code := range m.review.entries {
+		if code == "+" && lostSubdir(m.exec.WorkDir, path) {
+			dirs = append(dirs, path)
+		}
+	}
+	sort.Strings(dirs)
+	var firstErr error
+	for _, dir := range dirs {
+		err := registerSubdir(m.exec.WorkDir, dir)
+		parent := filepath.Join(filepath.Dir(dir), "CVS", "Entries")
+		m.cmdLog.LogFileOp("echo 'D/"+filepath.Base(dir)+"////' >> "+parent+"  # register a checked-out directory its parent had lost", err)
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
 // runReviewedUpdate is `u` in the preview: the update of the target.
 func (m *App) runReviewedUpdate() tea.Cmd {
+	if err := m.registerLostSubdirs(); err != nil {
+		return m.setResult(actionFailure("Update", m.targetLabel(m.review.target), err), false)
+	}
 	m.review.phase = reviewRunning
 	m.review.started = time.Now()
 	return tea.Batch(updatePathsCmd(m.exec, []string{m.review.target}), reviewTick())

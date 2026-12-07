@@ -2,7 +2,7 @@ BINARY := lazycvs
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS := -ldflags "-s -w -X main.version=$(VERSION)"
 
-.PHONY: build release clean demo demo-setup demo-clean check test
+.PHONY: build release clean demo demo-setup demo-clean check test hooks
 
 build:
 	go build $(LDFLAGS) -o $(BINARY) .
@@ -20,6 +20,12 @@ check:
 
 test:
 	go test ./...
+
+# Once per clone: git runs scripts/hooks/pre-commit before every commit.
+# It runs `make check` on the state being committed (see the script).
+hooks:
+	git config core.hooksPath scripts/hooks
+	@echo "pre-commit hook enabled (scripts/hooks/pre-commit)"
 
 release: clean
 	GOOS=linux   GOARCH=amd64 go build $(LDFLAGS) -o dist/$(BINARY)-linux-amd64 .

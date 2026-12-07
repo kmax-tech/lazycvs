@@ -1,0 +1,36 @@
+#!/bin/sh
+# pre-commit: run `make check` on exactly the state that is about to be
+# committed.
+#
+# The check runs in an export of the index, not in the working tree:
+# changes that are not part of the commit (unstaged edits, untracked
+# files) can neither make it pass nor make it fail. git hands the hook
+# the index of this commit in GIT_INDEX_FILE — also for
+# `git commit -- <path>`, where it is a temporary index holding HEAD
+# plus the named paths.
+#
+# Enable once per clone:  make hooks
+# Skip for one commit:    git commit --no-verify
+set -eu
+
+git_dir=$(git rev-parse --absolute-git-dir)
+tree="$git_dir/pre-commit-tree"
+
+# A fixed directory, emptied each time: the Go build cache keys on
+# paths, so a new temp dir per commit would recompile everything.
+rm -rf "$tree"
+mkdir -p "$tree"
+git checkout-index --all --prefix="$tree/"
+
+# The export is not a repository; git's hook environment must not make
+# the tools inside believe they are in the real one.
+if env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX \
+	make -C "$tree" check >"$git_dir/pre-commit.log" 2>&1; then
+	rm -rf "$tree"
+	exit 0
+fi
+
+echo "pre-commit: make check failed on the state being committed." >&2
+echo "pre-commit: it ran in $tree; full output: $git_dir/pre-commit.log" >&2
+tail -n 25 "$git_dir/pre-commit.log" >&2
+exit 1

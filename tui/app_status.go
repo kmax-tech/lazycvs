@@ -52,8 +52,7 @@ func (m *App) resolveFileStatus(path string) string {
 	}
 	dir := filepath.Dir(path)
 	for {
-		cvsDir := filepath.Join(m.exec.WorkDir, dir, "CVS")
-		if _, err := os.Stat(cvsDir); os.IsNotExist(err) {
+		if !isCVSDir(filepath.Join(m.exec.WorkDir, dir)) {
 			return "?"
 		}
 		if dir == "." || dir == "/" || dir == "" {

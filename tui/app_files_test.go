@@ -361,3 +361,22 @@ func TestScanScopeFor(t *testing.T) {
 		}
 	}
 }
+
+// "Is this directory managed by cvs" has one answer, isCVSDir: a plain
+// file named CVS does not make a directory managed. The status
+// resolver used to ask only whether the name exists.
+func TestResolveFileStatusDoesNotTakeAFileNamedCVSForMetadata(t *testing.T) {
+	app := newListingTestApp(t)
+	root := app.exec.WorkDir
+	if err := os.MkdirAll(filepath.Join(root, "plain"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"plain/CVS", "plain/new.txt"} {
+		if err := os.WriteFile(filepath.Join(root, f), []byte("x"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := app.resolveFileStatus("plain/new.txt"); got != "?" {
+		t.Errorf("status of a file in a directory with a file named CVS = %q, want ?", got)
+	}
+}

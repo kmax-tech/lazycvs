@@ -482,8 +482,7 @@ func ensureParentDirs(exec *cvs.CVSExecutor, relPath string) error {
 	// Collect ancestors that need adding (bottom-up), then add top-down.
 	var missing []string
 	for d := dir; d != "." && d != ""; d = filepath.Dir(d) {
-		cvsDir := filepath.Join(exec.WorkDir, d, "CVS")
-		if info, err := os.Stat(cvsDir); err == nil && info.IsDir() {
+		if isCVSDir(filepath.Join(exec.WorkDir, d)) {
 			break
 		}
 		missing = append(missing, d)

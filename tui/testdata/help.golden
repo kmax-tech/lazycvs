@@ -1,7 +1,9 @@
 How the keys work:                                           
   1. Scope comes from the selection, not from the key. With  
      files marked, an action applies to the marked set;      
-     otherwise to the row under the cursor.                  
+     otherwise to the row under the cursor. Actions on one   
+     file at a time (a add, d diff, the external tools)      
+     always take the row under the cursor.                   
   2. Where an action has a stronger form, the stronger form  
      is on Shift (u update → U force update). Every other    
      capital is an action of its own.                        
@@ -10,8 +12,8 @@ How the keys work:
 The keybar shows the keys that apply to the current row; this
 list is all of them. Marks are a worklist: a bulk action     
 consumes them on success and keeps them on failure (fix +    
-retry). `a` (add) keeps them for the follow-up commit, `x`   
-clears them all.                                             
+retry). `a` adds the cursor file only and leaves the marks   
+for the follow-up commit, `x` clears them all.               
                                                              
 Navigation
 ──────────
@@ -47,8 +49,8 @@ Navigation
               file, commit input, search, a
               review); in Marked or History: back
               to Files
-  q           quit lazycvs (inside a dialog: close
-              it)
+  q           quit lazycvs (in the help, a notice
+              and the recent changes: close it)
 
 Tabs
 ────

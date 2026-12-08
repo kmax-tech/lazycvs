@@ -734,7 +734,7 @@ func (m DialogModel) Update(msg tea.Msg) (DialogModel, tea.Cmd) {
 		case DialogInTheWay:
 			return m.updateInTheWay(msg)
 		case DialogNotice:
-			if key.Matches(msg, keys.Escape) || msg.String() == "q" || msg.String() == "p" {
+			if key.Matches(msg, keys.Escape) || msg.String() == "q" {
 				m.Close()
 				return m, nil
 			}
@@ -867,7 +867,7 @@ func (m DialogModel) viewRecent() string {
 	fmt.Fprintf(&b, "%s\n\n", titleStyle.Render(m.recentTitle))
 	if len(m.recentEntries) == 0 {
 		fmt.Fprintf(&b, "No recorded changes in the last %d day(s).\n\n", m.recentDays)
-		b.WriteString(helpStyle.Render("esc: close"))
+		b.WriteString(helpStyle.Render("esc / q / H: close"))
 		return b.String()
 	}
 	age := ""
@@ -894,7 +894,7 @@ func (m DialogModel) viewRecent() string {
 	if rest := len(m.recentEntries) - end; rest > 0 {
 		b.WriteString(mutedStyle.Render(fmt.Sprintf("… %d more below\n", rest)))
 	}
-	b.WriteString("\n" + helpStyle.Render("enter: open file history   r: reload   j/k: move   esc: close"))
+	b.WriteString("\n" + helpStyle.Render("enter: open file history   r: reload   j/k: move   esc / q / H: close"))
 	return b.String()
 }
 
@@ -1384,7 +1384,7 @@ func (m DialogModel) viewNotice() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render(m.path) + "\n\n")
 	b.WriteString(m.scroll.View())
-	b.WriteString("\n\n" + helpStyle.Render("j/k:scroll  esc:close"))
+	b.WriteString("\n\n" + helpStyle.Render("j/k:scroll  esc/q:close"))
 	return b.String()
 }
 
@@ -1494,7 +1494,7 @@ func (m DialogModel) viewHelp() string {
 	default:
 		footer = helpStyle.Render(fmt.Sprintf("  ↑/↓:scroll  %.0f%%  ", m.scroll.ScrollPercent()*100)) +
 			keyStyle.Render("/") + helpStyle.Render(":filter  ") +
-			keyStyle.Render("esc") + helpStyle.Render(":close")
+			keyStyle.Render("esc") + helpStyle.Render(":close (also ?, q)")
 	}
 	b.WriteString("\n" + footer)
 	return b.String()
@@ -1597,8 +1597,8 @@ func buildHelpBody(filter string, width int) string {
 				"The keybar shows the keys that apply to the current row; this\n" +
 				"list is all of them. Marks are a worklist: a bulk action\n" +
 				"consumes them on success and keeps them on failure (fix +\n" +
-				"retry). `a` (add) keeps them for the follow-up commit, `x`\n" +
-				"clears them all.\n"))
+				"retry). `a` adds the cursor file only and leaves the marks\n" +
+				"for the follow-up commit, `x` clears them all.\n"))
 	}
 
 	// ── Key sections, straight off the registry ───────────────────

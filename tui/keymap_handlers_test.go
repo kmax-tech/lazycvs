@@ -92,3 +92,19 @@ func TestHelpListsTheKeysThatHadNoRow(t *testing.T) {
 		}
 	}
 }
+
+// A notice closes with esc and q. p used to close it too, a leftover
+// of the removed preview key (issue 025, item 17).
+func TestNoticeDialogIgnoresP(t *testing.T) {
+	d := NewDialogModel()
+	d.width, d.height = 100, 40
+	d.OpenNotice("a.txt", "text")
+	d, _ = d.Update(runeKey("p"))
+	if !d.Active() {
+		t.Error("p closed the notice dialog")
+	}
+	d, _ = d.Update(runeKey("q"))
+	if d.Active() {
+		t.Error("q did not close the notice dialog")
+	}
+}

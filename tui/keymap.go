@@ -29,7 +29,7 @@ import (
 // revision in the one tab where r does not exist. The rule now says
 // what holds: a stronger form, where there is one, sits on Shift.
 var keymapRules = []string{
-	"Scope comes from the selection, not from the key. With files marked, an action applies to the marked set; otherwise to the row under the cursor.",
+	"Scope comes from the selection, not from the key. With files marked, an action applies to the marked set; otherwise to the row under the cursor. Actions on one file at a time (a add, d diff, the external tools) always take the row under the cursor.",
 	"Where an action has a stronger form, the stronger form is on Shift (u update → U force update). Every other capital is an action of its own.",
 	"External tools (e, E, M, o, C-o, C-r, C-y) are their own group, not Shift variants.",
 }
@@ -356,7 +356,7 @@ var keyRegistry = []keyEntry{
 		section: "Navigation", helpDesc: "close what is open (diff beside the file, commit input, search, a review); in Marked or History: back to Files"},
 	{binding: keys.Quit, group: groupNav, scope: scopeGlobal,
 		bar: 100, barSegment: "nav",
-		section: "Navigation", helpDesc: "quit lazycvs (inside a dialog: close it)"},
+		section: "Navigation", helpDesc: "quit lazycvs (in the help, a notice and the recent changes: close it)"},
 
 	// ── Tabs ──────────────────────────────────────────────────────────
 	{binding: keys.Tab1, group: groupNav, scope: scopeGlobal,

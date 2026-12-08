@@ -421,9 +421,9 @@ The worklist lifecycle after an action:
   worklist is done.
 - **Failure** → the marks stay, so you can fix the problem (see the
   Console) and retry the same selection.
-- **Exception `a` (add)** → marks are kept even on success: adding is
-  the preparation step, the follow-up commit is the action that
-  consumes the set.
+- **`a` (add) is not a bulk action**: it adds the one file under the
+  cursor and leaves every mark as it is. To add many files, mark them
+  and commit — `c` runs `cvs add` for each marked `?` file first.
 
 Marking persists across tab switches. Unmark a single file with
 `space`, a subtree with `A` on its directory, or **everything at once

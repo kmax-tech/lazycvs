@@ -155,7 +155,7 @@ The tab bar's right side carries the context: module, the sticky tag of the dire
 
 The keybar's second line lists the keys that apply to the row under the cursor — `a`/`i` on an untracked file, `M` on a conflict, nothing that would be a no-op — and leads with `3 marked ▸` when a worklist exists. Keys that do not fit are counted (`+7 (?)`), never cut. `?` opens the help overlay — at the section for wherever you are, with `/` to filter it by key or description — carrying the full keymap and the three rules it follows:
 
-1. Scope comes from the selection, not from the key. With files marked, an action applies to the marked set; otherwise to the row under the cursor.
+1. Scope comes from the selection, not from the key. With files marked, an action applies to the marked set; otherwise to the row under the cursor. Actions on one file at a time (`a` add, `d` diff, the external tools) always take the row under the cursor.
 2. Where an action has a stronger form, the stronger form is on Shift (`u` update → `U` force update). Every other capital is an action of its own.
 3. External tools (`e`, `E`, `M`, `o`, `Ctrl-o`, `Ctrl-r`, `Ctrl-y`) are their own group, not Shift variants.
 

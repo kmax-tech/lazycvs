@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -172,6 +173,35 @@ func TestCleanBackups(t *testing.T) {
 			if _, statErr := os.Lstat(lock); statErr != nil {
 				t.Errorf("cvs=%v dryRun=%v: the symbolic link .#lock.txt.1.2 was removed", cvsCopies, dryRun)
 			}
+		}
+	}
+}
+
+// The dry run says, before each path, how the backup compares to the
+// file it was copied from: only "identical" is safe to delete unseen.
+func TestCleanBackupsDryRunSaysHowEachBackupCompares(t *testing.T) {
+	root := t.TempDir()
+	for name, content := range map[string]string{
+		"same.txt": "x", "same.txt.lazycvs-backup": "x",
+		"changed.txt": "new", "changed.txt.lazycvs-backup": "old",
+		"gone.txt.lazycvs-backup": "x",
+		".#same.txt.1.4":          "x",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, errOut bytes.Buffer
+	if _, _, err := cleanBackups(root, true, true, &out, &errOut); err != nil || errOut.Len() > 0 {
+		t.Fatalf("dry run: %v %s", err, errOut.String())
+	}
+	for name, word := range map[string]string{
+		"same.txt.lazycvs-backup": "identical", "changed.txt.lazycvs-backup": "differs",
+		"gone.txt.lazycvs-backup": "no original", ".#same.txt.1.4": "cvs copy",
+	} {
+		want := fmt.Sprintf("%-11s  %s\n", word, filepath.Join(root, name))
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("dry run lacks the line %q in:\n%s", want, out.String())
 		}
 	}
 }

@@ -681,10 +681,16 @@ From the shell:
 
 ```bash
 lazycvs clean-backups          # scrubs the current directory tree
-lazycvs clean-backups -n       # dry-run: lists what would be removed
+lazycvs clean-backups -n       # dry-run: lists what would be removed, each with how it compares to its file
 lazycvs clean-backups path/to  # scoped to a subtree
 lazycvs clean-backups -cvs-copies  # also cvs's own copies, see below
 ```
+
+The dry run puts a word before each path: `identical` (same bytes as
+the file, nothing is lost), `differs` or `no original` (the backup is
+the only copy), `not checked` (could not be compared), and `cvs copy`
+for cvs's own copies, which are not compared. Without `-n` every backup
+found is removed, whatever the word; to pick, use `X` inside lazycvs.
 
 Skips `CVS/` administrative directories. Flags go before the path;
 `clean-backups path/to -n` is refused rather than run without `-n`.

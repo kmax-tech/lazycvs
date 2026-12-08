@@ -291,7 +291,7 @@ func runSetupMode(args []string) {
 // before it overwrites a locally modified file (`.#<file>.<rev>`).
 // Defaults to the current directory; a positional arg overrides.
 // Dry-run mode (-n) prints what would be deleted without touching
-// disk. A directory that cannot be read is named on stderr and makes
+// disk, each with how it compares to the file it was copied from. A directory that cannot be read is named on stderr and makes
 // the exit status 1: backups may be left there. Headless — no TUI, just stdout, so it's easy to run from
 // scripts or one-off after a noisy revert session.
 func runCleanBackups(args []string) {
@@ -368,7 +368,7 @@ func cleanBackups(root string, cvsCopies, dryRun bool, out, errOut io.Writer) (c
 	}
 	for _, path := range found.Copies {
 		if dryRun {
-			fmt.Fprintln(out, path)
+			fmt.Fprintf(out, "%-*s  %s\n", dryRunWordWidth, dryRunWord(path), path)
 		} else {
 			if err := os.Remove(path); err != nil {
 				fmt.Fprintf(errOut, "Error: cannot remove %s: %v\n", path, err)
@@ -382,6 +382,22 @@ func cleanBackups(root string, cvsCopies, dryRun bool, out, errOut io.Writer) (c
 		fmt.Fprintf(errOut, "Error: cannot read %s\n", path)
 	}
 	return count, len(found.Unreadable), nil
+}
+
+// dryRunWordWidth is the width of the column dryRunWord fills: that of
+// its longest word, "no original" and "not checked".
+const dryRunWordWidth = 11
+
+// dryRunWord is the word the dry run of clean-backups puts before a
+// path: for a <file>.lazycvs-backup how it compares to <file>
+// (identical, differs, no original, not checked — fs.InspectBackup),
+// for a copy of cvs's own "cvs copy", which has no file to compare with
+// that says what would be lost. It only reads.
+func dryRunWord(path string) string {
+	if !strings.HasSuffix(path, fs.BackupSuffix) {
+		return "cvs copy"
+	}
+	return fs.InspectBackup(path).Comparison.String()
 }
 
 // resolvePath turns a user-supplied path into an absolute path. It expands a

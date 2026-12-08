@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -198,12 +197,20 @@ func TestParseCleanBackupsArgs(t *testing.T) {
 		{args: []string{"-n", "one", "two"}, wantErrNaming: `["two"] after "one"`},
 		{args: []string{"-no-such-flag"}, wantErrNaming: "no-such-flag"},
 	} {
-		root, cvsCopies, dryRun, err := parseCleanBackupsArgs(c.args, io.Discard)
+		var messages bytes.Buffer
+		root, cvsCopies, dryRun, err := parseCleanBackupsArgs(c.args, &messages)
 		if c.wantErrNaming != "" {
 			if err == nil || !strings.Contains(err.Error(), c.wantErrNaming) {
 				t.Errorf("%q: error = %v, want one naming %s", c.args, err, c.wantErrNaming)
 			}
+			// The caller prints nothing: the error is in messages, once.
+			if n := strings.Count(messages.String(), c.wantErrNaming); n != 1 {
+				t.Errorf("%q: messages name the error %d times, want once:\n%s", c.args, n, messages.String())
+			}
 			continue
+		}
+		if messages.Len() > 0 {
+			t.Errorf("%q: messages = %q, want none", c.args, messages.String())
 		}
 		if err != nil {
 			t.Errorf("%q: %v", c.args, err)

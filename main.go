@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"errors"
 	"flag"
 	"fmt"
 	"github.com/kmax-tech/lazycvs/config"
@@ -297,9 +296,7 @@ func runSetupMode(args []string) {
 func runCleanBackups(args []string) {
 	root, cvsCopies, dryRun, err := parseCleanBackupsArgs(args, os.Stderr)
 	if err != nil {
-		if !errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		}
+		// Already reported on stderr by parseCleanBackupsArgs.
 		os.Exit(2)
 	}
 	abs, err := resolvePath(root)
@@ -322,14 +319,17 @@ func runCleanBackups(args []string) {
 
 // parseCleanBackupsArgs reads the command line of clean-backups:
 // the flags -n (dry run) and -cvs-copies, then at most one path
-// (default "."). usage receives the flag package's messages.
+// (default "."). Every error it returns it has already written to
+// messages, once: the flag package reports its own (an unknown flag,
+// with the list of flags), and the one of this function goes the same
+// way. The caller only has to stop.
 //
 // More than one path is an error: flag parsing stops at the first
 // path, so in "clean-backups dir -n" the -n would be a second path and
 // ignored — a dry run that deletes (issue 074).
-func parseCleanBackupsArgs(args []string, usage io.Writer) (root string, cvsCopies, dryRun bool, err error) {
+func parseCleanBackupsArgs(args []string, messages io.Writer) (root string, cvsCopies, dryRun bool, err error) {
 	fs := flag.NewFlagSet("clean-backups", flag.ContinueOnError)
-	fs.SetOutput(usage)
+	fs.SetOutput(messages)
 	fs.BoolVar(&dryRun, "n", false, "list candidates but don't delete (dry-run)")
 	fs.BoolVar(&cvsCopies, "cvs-copies", false, "also remove cvs's own copies of overwritten files (.#<file>.<rev>)")
 	if err := fs.Parse(args); err != nil {
@@ -337,7 +337,9 @@ func parseCleanBackupsArgs(args []string, usage io.Writer) (root string, cvsCopi
 	}
 	pos := fs.Args()
 	if len(pos) > 1 {
-		return "", false, false, fmt.Errorf("clean-backups takes one path, and flags go before it (got %q after %q)", pos[1:], pos[0])
+		err := fmt.Errorf("clean-backups takes one path, and flags go before it (got %q after %q)", pos[1:], pos[0])
+		fmt.Fprintf(messages, "Error: %v\n", err)
+		return "", false, false, err
 	}
 	root = "."
 	if len(pos) == 1 {

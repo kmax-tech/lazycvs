@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -65,6 +66,29 @@ func TestKeyTableCoversTheTabsTheHandlersAccept(t *testing.T) {
 			if got != want {
 				t.Errorf("%s in tab %d: the key table has it live = %v, the handler acts = %v", c.name, tab, got, want)
 			}
+		}
+	}
+}
+
+// The help says its list is all the keys. These acted and had no row
+// (issue 025, items 15 and 18).
+func TestHelpListsTheKeysThatHadNoRow(t *testing.T) {
+	rows := map[string]string{}
+	for _, section := range helpSectionOrder {
+		for _, r := range helpRows(section) {
+			rows[r[0]] += r[1] + "\n"
+		}
+	}
+	for keyLabel, word := range map[string]string{
+		"?":         "help",
+		"S-tab":     "backwards",
+		"PgUp/PgDn": "C-b/C-f",
+		"esc":       "back to Files",
+		"enter":     "commit message",
+		"f/b/d/u":   "half page",
+	} {
+		if !strings.Contains(rows[keyLabel], word) {
+			t.Errorf("help row %q = %q, want it to mention %q", keyLabel, rows[keyLabel], word)
 		}
 	}
 }

@@ -296,6 +296,12 @@ var (
 		key.WithHelp("C-e", "commit message in $EDITOR"))
 	consoleResizeKey = key.NewBinding(key.WithKeys("+", "-"),
 		key.WithHelp("+ / -", "grow / shrink console"))
+	// viewportOwnKeys are the paging keys every Bubble Tea viewport
+	// brings along (bubbles viewport.DefaultKeyMap); no pane here
+	// overrides them, so they act wherever the pane's own handler does
+	// not claim the key first.
+	viewportOwnKeys = key.NewBinding(key.WithKeys("f", "b", " ", "d", "u"),
+		key.WithHelp("f/b/d/u", "page / half page in a scrolling pane"))
 )
 
 var fileTabs = []Tab{TabTree, TabFavorites}
@@ -314,7 +320,10 @@ var keyRegistry = []keyEntry{
 	{binding: keys.Top, group: groupNav, scope: scopeGlobal,
 		section: "Navigation", helpKey: "g / G", helpDesc: "top / bottom"},
 	{binding: keys.PageUp, group: groupNav, scope: scopeGlobal,
-		section: "Navigation", helpKey: "PgUp/PgDn", helpDesc: "scroll page (also C-u / C-d)"},
+		section: "Navigation", helpKey: "PgUp/PgDn", helpDesc: "scroll page (also C-u/C-d, C-b/C-f)"},
+	{binding: viewportOwnKeys, group: groupNav, scope: scopeGlobal,
+		section:  "Navigation",
+		helpDesc: "scrolling panes (help, notice, console, history content, diff with focus), where no action claims the key: f or space page down, b page up, d / u half page"},
 	{binding: keys.Enter, group: groupNav, scope: scopeGlobal,
 		section: "Navigation", helpDesc: "select + jump to right pane (yazi-style)"},
 	{binding: keys.FocusL, group: groupNav, scope: scopeGlobal,
@@ -328,7 +337,8 @@ var keyRegistry = []keyEntry{
 		section: "Navigation", helpKey: "C-k / C-↑", helpDesc: "back to panes from console"},
 	{binding: keys.Tab, group: groupNav, scope: scopeGlobal,
 		section: "Navigation", helpDesc: "cycle focused panel"},
-	{binding: keys.BackTab, group: groupNav, scope: scopeGlobal},
+	{binding: keys.BackTab, group: groupNav, scope: scopeGlobal,
+		section: "Navigation", helpKey: "S-tab", helpDesc: "cycle focused panel, backwards"},
 	// Siblings described on their partner's help row (j/k, g/G,
 	// PgUp/PgDn): registered so the completeness test stays strict,
 	// silent so the help doesn't say the same thing twice.
@@ -339,9 +349,11 @@ var keyRegistry = []keyEntry{
 		bar: 70, barSegment: "nav", barDesc: "search",
 		section: "Navigation", helpDesc: "fuzzy search files"},
 	{binding: keys.Help, group: groupNav, scope: scopeGlobal,
-		bar: 80, barSegment: "nav"},
+		bar: 80, barSegment: "nav",
+		section: "Navigation", helpDesc: "this help, opened at the section for where you are; / filters it"},
 	{binding: keys.Escape, group: groupNav, scope: scopeGlobal,
-		bar: 90, barSegment: "nav"},
+		bar: 90, barSegment: "nav",
+		section: "Navigation", helpDesc: "close what is open (diff beside the file, commit input, search, a review); in Marked or History: back to Files"},
 	{binding: keys.Quit, group: groupNav, scope: scopeGlobal,
 		bar: 100, barSegment: "nav",
 		section: "Navigation", helpDesc: "quit lazycvs (inside a dialog: close it)"},
@@ -473,6 +485,8 @@ var keyRegistry = []keyEntry{
 	// the key does nothing — markedBulkAction's own guard.
 	{binding: keys.Update, group: groupCVS, scope: scopeSelection, tabs: []Tab{TabMarked},
 		bar: 20, barSegment: "cvs", applies: hasMarks},
+	{binding: keys.Enter, group: groupAct, scope: scopeSelection, tabs: []Tab{TabMarked},
+		section: "File actions", helpDesc: "Marked tab: open the commit message input, like c"},
 	// a and D act from the Marked tab as they do in the file tabs: a on
 	// the row under the cursor, D on the marked set.
 	{binding: keys.Add, group: groupAct, scope: scopeCursor, tabs: []Tab{TabMarked},

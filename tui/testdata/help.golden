@@ -26,7 +26,12 @@ Navigation
               back left
   ~           collapse all, jump to root (tree)
   g / G       top / bottom
-  PgUp/PgDn   scroll page (also C-u / C-d)
+  PgUp/PgDn   scroll page (also C-u/C-d, C-b/C-f)
+  f/b/d/u     scrolling panes (help, notice,
+              console, history content, diff with
+              focus), where no action claims the
+              key: f or space page down, b page up,
+              d / u half page
   enter       select + jump to right pane (yazi-
               style)
   C-h / C-←   focus left pane
@@ -34,7 +39,14 @@ Navigation
   C-j / C-↓   focus console
   C-k / C-↑   back to panes from console
   tab         cycle focused panel
+  S-tab       cycle focused panel, backwards
   /           fuzzy search files
+  ?           this help, opened at the section for
+              where you are; / filters it
+  esc         close what is open (diff beside the
+              file, commit input, search, a
+              review); in Marked or History: back
+              to Files
   q           quit lazycvs (inside a dialog: close
               it)
 
@@ -83,6 +95,8 @@ File actions
   x           clear ALL marks (in console: clear
               log)
   + / -       add/remove from favorites
+  enter       Marked tab: open the commit message
+              input, like c
 
 View & filters
 ──────────────

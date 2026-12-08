@@ -72,9 +72,8 @@ func DefaultLogPath() string {
 func DefaultConfig() *Config {
 	return &Config{
 		CVS: CVSConfig{
-			Binary:       "cvs",
-			DefaultFlags: []string{"-q"},
-			Timeout:      60,
+			Binary:  "cvs",
+			Timeout: 60,
 		},
 		Ignore: IgnoreConfig{
 			SyncCvsignore:  true,

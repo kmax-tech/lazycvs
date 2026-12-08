@@ -11,9 +11,8 @@ type Config struct {
 
 // CVSConfig holds CVS binary and execution settings.
 type CVSConfig struct {
-	Binary       string   `toml:"binary" json:"binary"`
-	DefaultFlags []string `toml:"default_flags" json:"default_flags"`
-	Timeout      int      `toml:"timeout" json:"timeout"`
+	Binary  string `toml:"binary" json:"binary"`
+	Timeout int    `toml:"timeout" json:"timeout"`
 	// DefaultPath is the working-copy directory to fall back to when the user
 	// runs lazycvs without a path argument and the current working directory
 	// has no CVS metadata. Supports a leading "~" for the home directory.

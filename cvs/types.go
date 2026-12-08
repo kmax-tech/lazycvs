@@ -49,38 +49,6 @@ type UpdateResult struct {
 	Duration time.Duration `json:"duration"`
 }
 
-// StatusSummary provides aggregate counts for the dashboard.
-type StatusSummary struct {
-	ModifiedCount  int `json:"modified"`
-	ConflictCount  int `json:"conflicts"`
-	UntrackedCount int `json:"untracked"`
-	StaleDirCount  int `json:"stale_dirs"`
-	UpdatedCount   int `json:"updated"`
-	InTheWayCount  int `json:"in_the_way"`
-}
-
-// Summary returns aggregate counts from an UpdateResult.
-func (r *UpdateResult) Summary() StatusSummary {
-	return StatusSummary{
-		ModifiedCount:  len(r.Modified),
-		ConflictCount:  len(r.Conflicts),
-		UntrackedCount: len(r.Untracked),
-		StaleDirCount:  len(r.StaleDirs),
-		UpdatedCount:   len(r.Updated),
-		InTheWayCount:  len(r.InTheWay),
-	}
-}
-
-// AllFiles returns all file entries combined for filtering/display.
-func (r *UpdateResult) AllFiles() []FileEntry {
-	all := make([]FileEntry, 0, len(r.Updated)+len(r.Modified)+len(r.Conflicts)+len(r.Untracked))
-	all = append(all, r.Updated...)
-	all = append(all, r.Modified...)
-	all = append(all, r.Conflicts...)
-	all = append(all, r.Untracked...)
-	return all
-}
-
 // CommandResult holds the result of a single CVS command execution.
 type CommandResult struct {
 	Command string   `json:"command"`

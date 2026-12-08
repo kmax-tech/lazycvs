@@ -636,8 +636,9 @@ func (m *App) updateReviewRefusal() tea.Cmd {
 // applyDryRun brings statusMap in line with a dry run of target, so
 // the tree's counts show what the review lists: codes the dry run
 // names are set, and codes it could have named (M, C, U, ?) but no
-// longer does are dropped below target. Statuses a dry run does not
-// report (A, R) and the working revisions (baseRevMap) are left alone.
+// longer does are dropped below target. A and R, which statusMap takes
+// from `cvs status` and not from a dry run (dryRunCodes), and the
+// working revisions (baseRevMap) are left alone.
 // Side effects: mutates statusMap and tells its consumers
 // (statusChanged).
 func (m *App) applyDryRun(target string, dry *cvs.UpdateResult) {

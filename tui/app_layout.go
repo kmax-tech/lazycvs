@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/kmax-tech/lazycvs/cvs"
 	"github.com/kmax-tech/lazycvs/fs"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -689,7 +691,13 @@ func (m App) renderKeybar() string {
 	sep := mutedStyle.Render(" │ ")
 	ctx := m.keyContext()
 
-	nav := strings.Join(barItems(barEntries(ctx, "nav")), sep)
+	navEntries := barEntries(ctx, "nav")
+	if allows := m.reviewAllows(); allows != nil {
+		// A review refuses most keys; the row names only those it
+		// lets through, and esc, which every review answers itself.
+		navEntries = entriesAmong(navEntries, append([]*key.Binding{&keys.Escape}, allows...))
+	}
+	nav := strings.Join(barItems(navEntries), sep)
 	if m.width > 2 {
 		nav = ansi.Truncate(nav, m.width-1, "…")
 	}
@@ -704,6 +712,35 @@ func (m App) renderKeybar() string {
 		actions = truncateRow(keyStyle.Render(m.backups.barText(m.targetLabel(m.backups.dir))), m.width)
 	}
 	return " " + nav + "\n " + actions
+}
+
+// reviewAllows is the list of keys the open review lets through to the
+// general handlers (updateReviewAllows or backupReviewAllows); nil
+// without a review.
+func (m App) reviewAllows() []*key.Binding {
+	switch {
+	case m.updateReview.active():
+		return updateReviewAllows
+	case m.backups.active():
+		return backupReviewAllows
+	}
+	return nil
+}
+
+// entriesAmong returns the entries whose binding is one of bindings,
+// in their order. Two bindings are the same when they have the same
+// keys.
+func entriesAmong(entries []keyEntry, bindings []*key.Binding) []keyEntry {
+	var out []keyEntry
+	for _, e := range entries {
+		for _, b := range bindings {
+			if slices.Equal(e.binding.Keys(), b.Keys()) {
+				out = append(out, e)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // barItems renders entries as "key:description" in registry order.

@@ -25,6 +25,10 @@ import (
 // name this package has always used for it.
 const backupSuffix = fs.BackupSuffix
 
+// movedAsideSuffix is appended to a local file that was in the way of
+// one coming from the server, when the user chose to move it aside.
+const movedAsideSuffix = ".moved-by-lazycvs"
+
 // writeBackupFile copies path's on-disk content to path+backupSuffix.
 // Returns true when a backup was written; a path missing on disk is
 // not an error (nothing to protect). Logging is the caller's job —
@@ -213,35 +217,42 @@ func (m *App) markedBulkAction(action string, paths []string) tea.Cmd {
 	return nil
 }
 
+// backupPair names a file and its <file>.lazycvs-backup for either
+// half of the pair: foo.jpg and foo.jpg.lazycvs-backup both give
+// (foo.jpg, foo.jpg.lazycvs-backup).
+func backupPair(path string) (target, backup string) {
+	if strings.HasSuffix(path, backupSuffix) {
+		return strings.TrimSuffix(path, backupSuffix), path
+	}
+	return path, path + backupSuffix
+}
+
+// restorePair renames backup over target (both relative to the working
+// copy) and writes the console line for it; note says which flow asked.
+// Side effects: replaces target, removes backup.
+func (m *App) restorePair(target, backup, note string) error {
+	err := os.Rename(filepath.Join(m.exec.WorkDir, backup), filepath.Join(m.exec.WorkDir, target))
+	m.cmdLog.LogFileOp("mv "+backup+" "+target+"  # "+note, err)
+	return err
+}
+
 // restoreFromBackup swaps a file with its <file>.lazycvs-backup sibling
 // — used after the user thinks a revert was a mistake and wants the
-// pre-revert content back. Accepts either side of the pair: cursor on
-// foo.jpg → restore from foo.jpg.lazycvs-backup; cursor on
-// foo.jpg.lazycvs-backup → restore foo.jpg from it. The backup file is
-// renamed (not deleted) over the working file, so the user sees the
-// restored content immediately and there's no leftover backup file
-// that would re-appear as ? on the next refresh.
+// pre-revert content back. Accepts either side of the pair (backupPair).
+// The backup file is renamed (not deleted) over the working file, so
+// the user sees the restored content immediately and there's no
+// leftover backup file that would re-appear as ? on the next refresh.
 func (m *App) restoreFromBackup(path string) tea.Cmd {
-	target, backup := path, path+backupSuffix
-	if strings.HasSuffix(path, backupSuffix) {
-		target = strings.TrimSuffix(path, backupSuffix)
-		backup = path
-	}
+	target, backup := backupPair(path)
 	if err := validatePaths(m.exec, target, backup); err != nil {
 		return m.setResult(fmt.Sprintf("✗ %v", err), false)
 	}
-	absTarget := filepath.Join(m.exec.WorkDir, target)
-	absBackup := filepath.Join(m.exec.WorkDir, backup)
-	if _, err := os.Stat(absBackup); err != nil {
-		notifyCmd := m.setResult(fmt.Sprintf("✗ No backup at %s", backup), false)
-		return notifyCmd
+	if _, err := os.Stat(filepath.Join(m.exec.WorkDir, backup)); err != nil {
+		return m.setResult(fmt.Sprintf("✗ No backup at %s", backup), false)
 	}
-	if err := os.Rename(absBackup, absTarget); err != nil {
-		m.cmdLog.LogFileOp("mv "+backup+" "+target+"  # restore backup", err)
-		notifyCmd := m.setResult(fmt.Sprintf("✗ Restore failed: %v", err), false)
-		return notifyCmd
+	if err := m.restorePair(target, backup, "restore backup"); err != nil {
+		return m.setResult(fmt.Sprintf("✗ Restore failed: %v", err), false)
 	}
-	m.cmdLog.LogFileOp("mv "+backup+" "+target+"  # restore backup", nil)
 	// The restored file is back in M state from CVS's perspective —
 	// reuse the per-path refresh that the action handlers use so the
 	// listing picks up the new status and the now-gone backup file.
@@ -250,57 +261,43 @@ func (m *App) restoreFromBackup(path string) tea.Cmd {
 }
 
 // restoreFromBackupBulk is the marked-set companion to
-// restoreFromBackup. Each input path is normalized to its
-// <file>/<file>.lazycvs-backup pair, then renamed in place. Paths
-// that don't have a matching backup are reported in the result
-// banner but don't abort the rest — partial restore is better than
-// none when the user just wants their data back.
+// restoreFromBackup. Each input path is normalized to its pair
+// (backupPair), then renamed in place. Paths that don't have a
+// matching backup are reported in the result banner but don't abort
+// the rest — partial restore is better than none when the user just
+// wants their data back. A path that fails the path check counts as
+// failed, with its reason in the console.
 func (m *App) restoreFromBackupBulk(paths []string) tea.Cmd {
 	seen := make(map[string]bool, len(paths))
-	type pair struct{ target, backup string }
-	var pairs []pair
+	var restored, missing, failed int
+	var refreshPaths []string
 	for _, p := range paths {
-		target := p
-		backup := p + backupSuffix
-		if strings.HasSuffix(p, backupSuffix) {
-			target = strings.TrimSuffix(p, backupSuffix)
-			backup = p
-		}
+		target, backup := backupPair(p)
 		if seen[target] {
 			continue // user marked both halves of the pair — restore once
 		}
 		seen[target] = true
-		pairs = append(pairs, pair{target: target, backup: backup})
-	}
-
-	var restored, missing, failed int
-	var firstErr error
-	var refreshPaths []string
-	for _, p := range pairs {
-		absTarget := filepath.Join(m.exec.WorkDir, p.target)
-		absBackup := filepath.Join(m.exec.WorkDir, p.backup)
-		if _, err := os.Stat(absBackup); err != nil {
+		if err := validatePaths(m.exec, target, backup); err != nil {
+			failed++
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(m.exec.WorkDir, backup)); err != nil {
 			missing++
 			continue
 		}
-		if err := os.Rename(absBackup, absTarget); err != nil {
-			m.cmdLog.LogFileOp("mv "+p.backup+" "+p.target+"  # restore backup (bulk)", err)
+		if err := m.restorePair(target, backup, "restore backup (bulk)"); err != nil {
 			failed++
-			if firstErr == nil {
-				firstErr = err
-			}
 			continue
 		}
-		m.cmdLog.LogFileOp("mv "+p.backup+" "+p.target+"  # restore backup (bulk)", nil)
 		restored++
-		refreshPaths = append(refreshPaths, p.target, p.backup)
-		delete(m.filelist.marked, p.target)
-		delete(m.filelist.marked, p.backup)
+		refreshPaths = append(refreshPaths, target, backup)
+		delete(m.filelist.marked, target)
+		delete(m.filelist.marked, backup)
 	}
 
 	var notifyCmd tea.Cmd
 	switch {
-	case restored == 0 && missing > 0:
+	case restored == 0 && failed == 0 && missing > 0:
 		notifyCmd = m.setResult(fmt.Sprintf("✗ No backups found for %d marked path(s)", missing), false)
 	case failed > 0:
 		notifyCmd = m.setResult(fmt.Sprintf("⚠ Restored %d, %d failed — see Console", restored, failed), false)
@@ -315,70 +312,63 @@ func (m *App) restoreFromBackupBulk(paths []string) tea.Cmd {
 	return tea.Batch(notifyCmd, m.refreshStatusForPaths(refreshPaths))
 }
 
-// restoreBackupsInSubtree walks dirPath relative to the working copy
-// and renames every <file>.lazycvs-backup it finds over <file>. Skips
-// CVS/ admin dirs. dirPath == "." restores the whole working copy;
-// that's allowed but the user explicitly chose the root in the tree
-// pane so the scope is on them.
+// restoreBackupsInSubtree renames every <file>.lazycvs-backup below
+// dirPath (relative to the working copy) over <file>. The backups are
+// found by fs.FindBackupCopies, which the backup review uses too; a
+// directory it could not read is a console line and part of the
+// banner. dirPath == "." restores the whole working copy; that's
+// allowed but the user explicitly chose the root in the tree pane so
+// the scope is on them.
 func (m *App) restoreBackupsInSubtree(dirPath string) tea.Cmd {
 	if err := validatePaths(m.exec, dirPath); err != nil {
 		return m.setResult(fmt.Sprintf("✗ %v", err), false)
 	}
-	abs := filepath.Join(m.exec.WorkDir, dirPath)
+	found, err := fs.FindBackupCopies(filepath.Join(m.exec.WorkDir, dirPath), false)
+	if err != nil {
+		return m.setResult(actionFailure("Restore backups", dirPath, err), false)
+	}
+	for _, p := range found.Unreadable {
+		m.cmdLog.LogFileOp("find "+m.relToWorkDir(p)+"  # restore backup (subtree)", fmt.Errorf("could not be read"))
+	}
 	var restored, failed int
-	var firstErr error
 	var refreshPaths []string
-	walkErr := filepath.Walk(abs, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil // tolerate unreadable subtrees
-		}
-		if info.IsDir() {
-			if info.Name() == "CVS" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(info.Name(), backupSuffix) {
-			return nil
-		}
-		target := strings.TrimSuffix(p, backupSuffix)
-		relTarget := target
-		if r, err := filepath.Rel(m.exec.WorkDir, target); err == nil {
-			relTarget = r
-		}
-		if err := os.Rename(p, target); err != nil {
-			m.cmdLog.LogFileOp("mv "+relTarget+backupSuffix+" "+relTarget+"  # restore backup (subtree)", err)
+	for _, abs := range found.Copies {
+		target, backup := backupPair(m.relToWorkDir(abs))
+		if err := m.restorePair(target, backup, "restore backup (subtree)"); err != nil {
 			failed++
-			if firstErr == nil {
-				firstErr = err
-			}
-			return nil
+			continue
 		}
-		m.cmdLog.LogFileOp("mv "+relTarget+backupSuffix+" "+relTarget+"  # restore backup (subtree)", nil)
 		restored++
-		// Both halves of the pair, expressed relative to WorkDir so
-		// the refresh keys line up with statusMap entries.
-		if rel, err := filepath.Rel(m.exec.WorkDir, target); err == nil {
-			refreshPaths = append(refreshPaths, rel, rel+backupSuffix)
-		}
-		return nil
-	})
-	if walkErr != nil && firstErr == nil {
-		firstErr = walkErr
+		refreshPaths = append(refreshPaths, target, backup)
+	}
+	unread := ""
+	if n := len(found.Unreadable); n > 0 {
+		unread = fmt.Sprintf(" — %s could not be read, see Console", countLabel(n, "directory"))
 	}
 	var notifyCmd tea.Cmd
 	switch {
 	case restored == 0 && failed == 0:
-		notifyCmd = m.setResult(fmt.Sprintf("No .lazycvs-backup files under %s", dirPath), false)
+		notifyCmd = m.setResult(fmt.Sprintf("No .lazycvs-backup files under %s%s", dirPath, unread), false)
 	case failed > 0:
 		notifyCmd = m.setResult(fmt.Sprintf("⚠ Restored %d, %d failed — see Console", restored, failed), false)
 	default:
-		notifyCmd = m.setResult(fmt.Sprintf("✓ Restored %d backup(s) under %s", restored, dirPath), true)
+		notifyCmd = m.setResult(fmt.Sprintf("✓ Restored %d backup(s) under %s%s", restored, dirPath, unread), unread == "")
 	}
 	if len(refreshPaths) == 0 {
 		return notifyCmd
 	}
 	return tea.Batch(notifyCmd, m.refreshStatusForPaths(refreshPaths))
+}
+
+// relToWorkDir turns an absolute path below the working copy into the
+// path relative to it, the form statusMap and the console use. A path
+// that is not below it is returned unchanged.
+func (m *App) relToWorkDir(abs string) string {
+	rel, err := filepath.Rel(m.exec.WorkDir, abs)
+	if err != nil {
+		return abs
+	}
+	return rel
 }
 
 // revertOne reverts a single file. For M-status it runs `cvs update -C`
@@ -999,7 +989,7 @@ func appendToGlobalCvsignore(pattern string) error {
 // CVS reported as "move away" / "in the way" — local files that
 // blocked the server's version from being pulled by `cvs update`.
 //
-//	inTheWayMoveAside — rename each local file to "<name>.moved-by-lazycvs"
+//	inTheWayMoveAside — rename each local file to <name> + movedAsideSuffix
 //	                    so the server version can come down on the next
 //	                    update; the local content is preserved as a sibling
 //	inTheWayDelete    — os.Remove each local file outright
@@ -1016,8 +1006,8 @@ func (m *App) handleInTheWayResolve(msg inTheWayResolveMsg) tea.Cmd {
 		abs := filepath.Join(m.exec.WorkDir, p)
 		switch msg.choice {
 		case inTheWayMoveAside:
-			err := os.Rename(abs, abs+".moved-by-lazycvs")
-			m.cmdLog.LogFileOp("mv "+p+" "+p+".moved-by-lazycvs  # in-the-way", err)
+			err := os.Rename(abs, abs+movedAsideSuffix)
+			m.cmdLog.LogFileOp("mv "+p+" "+p+movedAsideSuffix+"  # in-the-way", err)
 		case inTheWayDelete:
 			err := os.Remove(abs)
 			m.cmdLog.LogFileOp("rm "+p+"  # in-the-way", err)

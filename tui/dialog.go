@@ -1423,7 +1423,7 @@ func (m DialogModel) viewInTheWay() string {
 	// One line each, short enough for the box: the choices must stay
 	// on screen however long the list above is.
 	b.WriteString("For all of them:\n")
-	b.WriteString("  m  move aside as <name>.moved-by-lazycvs, fetch\n")
+	b.WriteString("  m  move aside as <name>" + movedAsideSuffix + ", fetch\n")
 	b.WriteString("  d  delete the local file, then fetch\n")
 	b.WriteString("  k  keep the local file, server version stays out\n\n")
 	b.WriteString(helpStyle.Render("m/d/k:choose  esc:keep (cancel)"))

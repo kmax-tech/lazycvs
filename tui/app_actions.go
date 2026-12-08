@@ -20,11 +20,10 @@ import (
 // supply input. The actual cvs invocation happens inside the returned
 // closure; the main goroutine is never blocked.
 
-// backupSuffix is the sidecar extension for the safety copies written
-// before destructive actions (revert, restore-rev). THE single
-// definition — the ignore pattern, the restore flows, and the backup
-// writers all derive from it.
-const backupSuffix = ".lazycvs-backup"
+// backupSuffix is fs.BackupSuffix, the extension of the safety copies
+// written before destructive actions (revert, restore-rev), under the
+// name this package has always used for it.
+const backupSuffix = fs.BackupSuffix
 
 // writeBackupFile copies path's on-disk content to path+backupSuffix.
 // Returns true when a backup was written; a path missing on disk is

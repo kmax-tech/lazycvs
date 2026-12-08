@@ -126,19 +126,44 @@ func readCVSEntries(absDir string) map[string]bool {
 		return nil
 	}
 	tracked := make(map[string]bool)
-	for _, line := range strings.Split(string(data), "\n") {
-		if line == "" || line == "D" {
-			continue
-		}
-		// Format: /name/version/timestamp/options/tag  (files)
-		//        D/name////                            (directories)
-		parts := strings.SplitN(line, "/", 3)
-		if len(parts) < 2 || parts[1] == "" {
-			continue
-		}
-		tracked[parts[1]] = true
+	for _, e := range parseCVSEntries(string(data)) {
+		tracked[e.name] = true
 	}
 	return tracked
+}
+
+// cvsEntry is one line of a CVS/Entries file.
+type cvsEntry struct {
+	name string
+	// revision is the second field of a file's line ("1.4", "0" for an
+	// added file, "-1.4" for one scheduled for removal); empty for a
+	// directory.
+	revision string
+	isDir    bool
+}
+
+// parseCVSEntries reads the text of a CVS/Entries file — the one
+// reader of its line format:
+//
+//	/name/revision/timestamp/options/tag   a file
+//	D/name////                             a subdirectory
+//	D                                      "no subdirectories", skipped
+//
+// Lines without a name are skipped.
+func parseCVSEntries(text string) []cvsEntry {
+	var entries []cvsEntry
+	for _, line := range strings.Split(text, "\n") {
+		parts := strings.Split(strings.TrimRight(line, "\r"), "/")
+		if len(parts) < 2 || parts[1] == "" || (parts[0] != "" && parts[0] != "D") {
+			continue
+		}
+		e := cvsEntry{name: parts[1], isDir: parts[0] == "D"}
+		if !e.isDir && len(parts) > 2 {
+			e.revision = parts[2]
+		}
+		entries = append(entries, e)
+	}
+	return entries
 }
 
 // entryRemoved reports whether name is scheduled for removal in
@@ -161,12 +186,10 @@ func entryRemoved(absDir, name string) (bool, error) {
 // entriesMarkRemoved is the pure half of entryRemoved: true when the
 // Entries text has a file line for name whose revision starts with "-".
 func entriesMarkRemoved(entries, name string) bool {
-	for _, line := range strings.Split(entries, "\n") {
-		parts := strings.SplitN(line, "/", 4)
-		if len(parts) < 3 || parts[0] != "" || parts[1] != name {
-			continue
+	for _, e := range parseCVSEntries(entries) {
+		if !e.isDir && e.name == name {
+			return strings.HasPrefix(e.revision, "-")
 		}
-		return strings.HasPrefix(parts[2], "-")
 	}
 	return false
 }

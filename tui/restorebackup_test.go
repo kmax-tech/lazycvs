@@ -134,3 +134,20 @@ func TestIsRevertable(t *testing.T) {
 		}
 	}
 }
+
+func TestParseCVSEntries(t *testing.T) {
+	text := "/a.txt/1.4/Mon Dec  7 10:00:00 2026//\n/gone.txt/-1.2/dummy timestamp//\n/new.txt/0/dummy timestamp//\nD/sub////\nD\n\n/broken\nX/odd/1.1//\n"
+	got := parseCVSEntries(text)
+	want := []cvsEntry{
+		{name: "a.txt", revision: "1.4"}, {name: "gone.txt", revision: "-1.2"}, {name: "new.txt", revision: "0"},
+		{name: "sub", isDir: true}, {name: "broken"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("parseCVSEntries = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("entry %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}

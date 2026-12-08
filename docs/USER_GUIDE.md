@@ -654,6 +654,8 @@ lazycvs clean-backups -cvs-copies  # also cvs's own copies, see below
 
 Skips `CVS/` administrative directories. Flags go before the path;
 `clean-backups path/to -n` is refused rather than run without `-n`.
+A directory it cannot read is named on stderr and the exit status is 1:
+backups may be left there.
 
 cvs keeps a copy of its own whenever an update overwrites a file you
 had changed: `.#<file>.<rev>` next to the file ("Locally modified

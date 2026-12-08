@@ -132,12 +132,12 @@ func TestCleanBackups(t *testing.T) {
 			}
 
 			var out, errOut bytes.Buffer
-			count, err := cleanBackups(root, cvsCopies, dryRun, &out, &errOut)
+			count, unreadable, err := cleanBackups(root, cvsCopies, dryRun, &out, &errOut)
 			count-- // linked.lazycvs-backup
 			if _, statErr := os.Lstat(linked); (statErr != nil) == dryRun {
 				t.Errorf("cvs=%v dryRun=%v: linked.lazycvs-backup still there = %v, want %v", cvsCopies, dryRun, statErr == nil, dryRun)
 			}
-			if err != nil || errOut.Len() > 0 {
+			if err != nil || unreadable != 0 || errOut.Len() > 0 {
 				t.Fatalf("cleanBackups(cvs=%v, dryRun=%v): %v %s", cvsCopies, dryRun, err, errOut.String())
 			}
 			var wantGone, gone, listed []string
@@ -173,6 +173,40 @@ func TestCleanBackups(t *testing.T) {
 				t.Errorf("cvs=%v dryRun=%v: the symbolic link .#lock.txt.1.2 was removed", cvsCopies, dryRun)
 			}
 		}
+	}
+}
+
+// clean-backups names a directory it cannot read and counts it: the
+// caller turns that into exit status 1, because backups may be left.
+func TestCleanBackupsNamesUnreadableDirectories(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	root := t.TempDir()
+	locked := filepath.Join(root, "locked")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{filepath.Join(root, "a.txt.lazycvs-backup"), filepath.Join(locked, "b.txt.lazycvs-backup")} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+
+	var out, errOut bytes.Buffer
+	count, unreadable, err := cleanBackups(root, false, false, &out, &errOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || unreadable != 1 {
+		t.Errorf("removed %d, unreadable %d; want 1 and 1", count, unreadable)
+	}
+	if !strings.Contains(errOut.String(), "cannot read "+locked) {
+		t.Errorf("stderr does not name the directory it could not read: %q", errOut.String())
 	}
 }
 

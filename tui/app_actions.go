@@ -400,12 +400,12 @@ func (m *App) askDeleteBackups(dir string) tea.Cmd {
 	if err := validatePaths(m.exec, dir); err != nil {
 		return m.setResult(fmt.Sprintf("✗ %v", err), false)
 	}
-	found, err := fs.BackupCopies(filepath.Join(m.exec.WorkDir, dir), false)
+	search, err := fs.FindBackupCopies(filepath.Join(m.exec.WorkDir, dir), false)
 	if err != nil {
 		return m.setResult(fmt.Sprintf("✗ Looking for backups %s: %v", belowDir(dir), err), false)
 	}
-	backups := make([]string, 0, len(found))
-	for _, abs := range found {
+	backups := make([]string, 0, len(search.Copies))
+	for _, abs := range search.Copies {
 		rel, err := filepath.Rel(m.exec.WorkDir, abs)
 		if err != nil {
 			return m.setResult(fmt.Sprintf("✗ Looking for backups %s: %v", belowDir(dir), err), false)

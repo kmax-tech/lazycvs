@@ -13,22 +13,42 @@ import (
 // pattern, restoring and deleting all derive from it.
 const BackupSuffix = ".lazycvs-backup"
 
-// BackupCopies lists the backup copies below root, in the order of the
-// walk (lexical); see IsBackupCopy for what counts, and cvsCopies
-// includes cvs's own. The paths start with root. CVS/ administrative
-// directories are never entered, and a subtree that cannot be read is
-// passed over. It only reads the directory tree.
-func BackupCopies(root string, cvsCopies bool) ([]string, error) {
-	var found []string
+// BackupSearch is what a search for backup copies below a directory
+// found, and what it could not look into.
+type BackupSearch struct {
+	// Copies are the backup copies, in the order of the walk (lexical).
+	// The paths start with the root that was searched.
+	Copies []string
+	// Unreadable are the directories and entries below the root that
+	// could not be read. While it is not empty, Copies is incomplete.
+	Unreadable []string
+}
+
+// FindBackupCopies searches the backup copies below root; see
+// IsBackupCopy for what counts, and cvsCopies includes cvs's own.
+// CVS/ administrative directories are never entered. A directory below
+// root that cannot be read is named in BackupSearch.Unreadable and the
+// search goes on. It only reads the directory tree.
+//
+// Returns an error when root itself cannot be read.
+func FindBackupCopies(root string, cvsCopies bool) (BackupSearch, error) {
+	var found BackupSearch
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
-			return nil // tolerate unreadable subtrees
+			if path == root {
+				return err
+			}
+			found.Unreadable = append(found.Unreadable, path)
+			if info != nil && info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if info.IsDir() && info.Name() == "CVS" {
 			return filepath.SkipDir
 		}
 		if IsBackupCopy(info, cvsCopies) {
-			found = append(found, path)
+			found.Copies = append(found.Copies, path)
 		}
 		return nil
 	})

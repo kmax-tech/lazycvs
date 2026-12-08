@@ -291,7 +291,8 @@ func runSetupMode(args []string) {
 // before it overwrites a locally modified file (`.#<file>.<rev>`).
 // Defaults to the current directory; a positional arg overrides.
 // Dry-run mode (-n) prints what would be deleted without touching
-// disk. Headless — no TUI, just stdout, so it's easy to run from
+// disk. A directory that cannot be read is named on stderr and makes
+// the exit status 1: backups may be left there. Headless — no TUI, just stdout, so it's easy to run from
 // scripts or one-off after a noisy revert session.
 func runCleanBackups(args []string) {
 	root, cvsCopies, dryRun, err := parseCleanBackupsArgs(args, os.Stderr)
@@ -305,7 +306,7 @@ func runCleanBackups(args []string) {
 		os.Exit(1)
 	}
 
-	count, walkErr := cleanBackups(abs, cvsCopies, dryRun, os.Stdout, os.Stderr)
+	count, unreadable, walkErr := cleanBackups(abs, cvsCopies, dryRun, os.Stdout, os.Stderr)
 	if walkErr != nil {
 		fmt.Fprintf(os.Stderr, "Error: walk failed: %v\n", walkErr)
 		os.Exit(1)
@@ -314,6 +315,10 @@ func runCleanBackups(args []string) {
 		fmt.Printf("\n%d candidate(s) under %s\n", count, abs)
 	} else {
 		fmt.Printf("\n%d backup(s) removed under %s\n", count, abs)
+	}
+	if unreadable > 0 {
+		fmt.Fprintf(os.Stderr, "Search incomplete: %d directories could not be read (named above)\n", unreadable)
+		os.Exit(1)
 	}
 }
 
@@ -349,14 +354,19 @@ func parseCleanBackupsArgs(args []string, messages io.Writer) (root string, cvsC
 }
 
 // cleanBackups removes the backup copies below root (fs.IsBackupCopy
-// says what counts; cvsCopies includes cvs's own) and returns how many.
-// With dryRun it removes nothing and prints each path to out; otherwise
-// it prints "removed <path>". A file that cannot be removed is reported
-// on errOut and not counted; unreadable subtrees are passed over.
-// CVS/ administrative directories are never entered.
-func cleanBackups(root string, cvsCopies, dryRun bool, out, errOut io.Writer) (count int, err error) {
-	copies, err := fs.BackupCopies(root, cvsCopies)
-	for _, path := range copies {
+// says what counts; cvsCopies includes cvs's own) and returns how many,
+// and how many directories below root it could not read (each named on
+// errOut): with any, backups may be left. With dryRun it removes
+// nothing and prints each path to out; otherwise it prints
+// "removed <path>". A file that cannot be removed is reported on errOut
+// and not counted. CVS/ administrative directories are never entered.
+// The error is that of a root that cannot be read.
+func cleanBackups(root string, cvsCopies, dryRun bool, out, errOut io.Writer) (count, unreadable int, err error) {
+	found, err := fs.FindBackupCopies(root, cvsCopies)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, path := range found.Copies {
 		if dryRun {
 			fmt.Fprintln(out, path)
 		} else {
@@ -368,7 +378,10 @@ func cleanBackups(root string, cvsCopies, dryRun bool, out, errOut io.Writer) (c
 		}
 		count++
 	}
-	return count, err
+	for _, path := range found.Unreadable {
+		fmt.Fprintf(errOut, "Error: cannot read %s\n", path)
+	}
+	return count, len(found.Unreadable), nil
 }
 
 // resolvePath turns a user-supplied path into an absolute path. It expands a

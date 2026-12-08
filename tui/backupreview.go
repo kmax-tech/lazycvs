@@ -74,10 +74,6 @@ type backupReview struct {
 	// outcomes maps each backup the deletion was asked for to what
 	// happened (phase backupsDone).
 	outcomes map[string]backupOutcome
-	// viewBefore and filterBefore are the file pane's view mode and
-	// status filter from before the review, put back when it closes.
-	viewBefore   FileViewMode
-	filterBefore bool
 }
 
 // active reports whether a backup review is going on, in any phase.
@@ -303,10 +299,9 @@ func (m *App) handleBackupsFound(msg backupsFoundMsg) tea.Cmd {
 	m.backups.phase = backupsListed
 	m.backups.copies = msg.copies
 	m.backups.overlay = &listOverlay{selected: preselected(msg.copies)}
-	m.backups.viewBefore, m.backups.filterBefore = m.filelist.viewMode, m.filelist.changedOnly
 	// Grouped by subdirectory, so the names stay short; no status
 	// filter, because a backup carries no status and would be hidden.
-	m.filelist.viewMode, m.filelist.changedOnly = FileViewTree, false
+	m.filelist.lendView(listView{mode: FileViewTree, changedOnly: false})
 	m.activeTab = TabTree
 	m.focus = PanelRight
 	m.updateFileList()
@@ -338,11 +333,12 @@ func (m *App) closeBackupReview() {
 }
 
 // dropBackupReview forgets the review without rebuilding the file pane
-// — for a change of working copy, which builds a new pane itself.
+// — for a change of working copy, which builds a new pane itself. The
+// view mode and status filter from before the review are put back;
+// without a review that lists files nothing is lent and nothing
+// changes (returnView).
 func (m *App) dropBackupReview() {
-	if m.backups.listsFiles() {
-		m.filelist.viewMode, m.filelist.changedOnly = m.backups.viewBefore, m.backups.filterBefore
-	}
+	m.filelist.returnView()
 	m.filelist.overlay = nil
 	m.backups = backupReview{}
 }

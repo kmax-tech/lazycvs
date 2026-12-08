@@ -63,9 +63,6 @@ type updateReview struct {
 	// started is when the run began (phase reviewRunning), for the
 	// elapsed time in the bar.
 	started time.Time
-	// viewBefore is the file pane's view mode from before the review,
-	// put back when it closes.
-	viewBefore FileViewMode
 }
 
 // active reports whether a review is going on, in any phase.
@@ -329,17 +326,15 @@ func (m *App) handleUpdatePreview(msg updatePreviewMsg) tea.Cmd {
 
 // showUpdateReview puts a review with files to list on screen: the file pane
 // switches to the review's listing in the flat view and takes the
-// focus. The view mode from before is kept in the review — once, so a
-// preview that turns into a result still returns to what the user had.
+// focus. The file list keeps the view mode from before — once, so a
+// preview that turns into a result still returns to what the user had
+// (lendView).
 // Side effects: replaces m.updateReview, changes the file pane's view mode,
 // tab and focus, rebuilds the file list.
 func (m *App) showUpdateReview(next updateReview) {
-	if m.updateReview.listsFiles() {
-		next.viewBefore = m.updateReview.viewBefore
-	} else {
-		next.viewBefore = m.filelist.viewMode
-		m.filelist.viewMode = FileViewFlat
-	}
+	// Only the view mode changes; the status filter is passed on as
+	// the user has it.
+	m.filelist.lendView(listView{mode: FileViewFlat, changedOnly: m.filelist.changedOnly})
 	m.updateReview = next
 	m.activeTab = TabTree
 	m.focus = PanelRight
@@ -442,11 +437,10 @@ func (m *App) handleReviewTick() tea.Cmd {
 
 // dropUpdateReview forgets the review without rebuilding the file pane — for
 // a change of working copy, which builds a new pane itself. The view
-// mode from before the review is put back.
+// mode from before the review is put back; without a review that
+// lists files nothing is lent and nothing changes (returnView).
 func (m *App) dropUpdateReview() {
-	if m.updateReview.listsFiles() {
-		m.filelist.viewMode = m.updateReview.viewBefore
-	}
+	m.filelist.returnView()
 	m.updateReview = updateReview{}
 }
 

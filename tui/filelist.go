@@ -59,6 +59,39 @@ type FileListModel struct {
 	// overlay is set while a review shows its own files in the list
 	// (the backup review); nil otherwise.
 	overlay *listOverlay
+	// ownView is the user's view while a review has the list on loan
+	// (lendView); nil otherwise.
+	ownView *listView
+}
+
+// listView is how the file pane lists a directory: the view mode and
+// the status filter.
+type listView struct {
+	mode        FileViewMode
+	changedOnly bool
+}
+
+// lendView switches the list to a review's view and keeps the user's
+// own for returnView. On a list that is already lent it changes
+// nothing: a review that goes on to its next phase stays in the view
+// the user switched to during it, and returnView still puts back the
+// one from before the first lendView.
+func (m *FileListModel) lendView(to listView) {
+	if m.ownView != nil {
+		return
+	}
+	m.ownView = &listView{mode: m.viewMode, changedOnly: m.changedOnly}
+	m.viewMode, m.changedOnly = to.mode, to.changedOnly
+}
+
+// returnView ends a loan: the view mode and status filter from before
+// lendView are back. On a list that is not lent it changes nothing.
+func (m *FileListModel) returnView() {
+	if m.ownView == nil {
+		return
+	}
+	m.viewMode, m.changedOnly = m.ownView.mode, m.ownView.changedOnly
+	m.ownView = nil
 }
 
 // listOverlay is what a review lays over the file rows in place of the

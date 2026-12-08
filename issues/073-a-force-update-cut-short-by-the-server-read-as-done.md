@@ -25,9 +25,17 @@ Recorded, force update of a directory with the streams to two files (cvs 1.12.13
 - Between the pieces of a file's line a force update differs from a dry run: the server brackets the pieces of the line (`MT +updated` … `MT -updated`) and cvs prints nothing of a line that is not closed, so the failure reads "stopped after a partial answer", not "in the middle of a line".
 - The tests of the force update that existed (`TestRevertOneDirectoryReplacesConflictedFiles` and the others in `tui/revert_test.go`) pass in both access modes with the streams apart.
 
+## Looked at afterwards: two cuts that were open
+
+Both behave correctly; neither needed a change. They are cases of `TestForceUpdateAgainstAServerThatGivesUp` now.
+
+- Between a file's line and its content (the server has sent `MT -updated`, then `Update-existing b/`, and gives up before the content). cvs itself gives up: `cvs [update aborted]: bad entries line `error  ' from server`, exit 1, which `Failure` has always read as a failure. cvs had not printed `U b/f.txt`: it prints a file's line when the file has arrived. So the outcome names `a/f.txt` only, and `b/f.txt` keeps the local change. Red against the commit before this fix, where a failed run reported no files at all. The error shows cvs's sentence, not the server's "Fatal server error: disk full".
+- One file (`cvs update -C b/f.txt`). Cut between the pieces of its line: stdout holds `(Locally modified f.txt moved to .#f.txt.1.1.1.1)`, stderr the server's error, exit 1, the file unchanged; reported as "stopped after a partial answer". Red against the commit before this fix. Cut between its line and its content: cvs aborts as above; that case passed before the fix as well.
+
+In every one of these runs cvs had already written its own copy `.#f.txt.<rev>` of the local file ("Locally modified f.txt moved to …") although the file was not replaced. The local file is still there with its changes; the copy is a leftover.
+
 ## Not checked
 
-- A cut between a file's line and its content: the line is printed, the content is not written. The run is reported as failed; whether the outcome then names a file that was not replaced was not tried.
-- The single-file forms (`cvs update -C <file>`, `cvs update -C -r <rev> <file>`) get the same rule through `Failure` but have no test with a server that gives up.
+- `cvs update -C -r <rev> <file>` (restore a revision, `tui/dialog.go`) gets the same rule through `Failure` but has no test with a server that gives up.
 - A plain `cvs update` (without `-C`) is not read this way: the executor does not count its exit 1 as success, so every exit other than 0 is already a failure.
 - The real remote server.

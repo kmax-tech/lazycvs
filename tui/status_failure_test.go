@@ -377,10 +377,12 @@ func scriptedServerSandbox(t *testing.T, server, cut string) (cvsBin, wc string)
 // it does for a force update that leaves a conflicted file.
 //
 // What the user is shown: the review with the replaced files and the
-// error, or, when nothing was replaced, a failure banner alone.
+// error, or a failure banner alone — "Force update" for a directory of
+// which nothing was replaced, "Action" for a single file.
 func TestForceUpdateAgainstAServerThatGivesUp(t *testing.T) {
 	for _, c := range []struct {
 		name        string
+		target      string // what is force-updated; "" = the whole working copy
 		cutAt       string
 		wantErr     string
 		wantFetched string // files the outcome reports as replaced
@@ -399,12 +401,33 @@ func TestForceUpdateAgainstAServerThatGivesUp(t *testing.T) {
 			wantFetched: "a/f.txt", wantServer: "a"},
 		{name: "before the first file", cutAt: "Updating a",
 			wantErr: "Fatal server error: disk full"},
+		// After a file's line the server sends where the file goes
+		// ("Update-existing b/", "mod/b/f.txt") and then its content.
+		// Cut there, cvs itself gives up and has not printed
+		// "U b/f.txt": it prints a file's line when the file has
+		// arrived. The outcome must not name b/f.txt.
+		{name: "between a file's line and its content", cutAt: "mod/b/f.txt",
+			wantErr:     "[update aborted]: bad entries line",
+			wantFetched: "a/f.txt", wantServer: "a"},
+		// One file: `cvs update -C b/f.txt`. An outcome lists files for
+		// a directory only, so these two assert the error, that all
+		// three files keep their local change, and the banner.
+		{name: "one file, between the pieces of its line", target: "b/f.txt", cutAt: "MT fname b/f.txt",
+			wantErr: "stopped after a partial answer: Fatal server error: disk full"},
+		{name: "one file, between its line and its content", target: "b/f.txt", cutAt: "mod/b/f.txt",
+			wantErr: "[update aborted]: bad entries line"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cvsBin, wc := scriptedServerSandbox(t, cutAt, c.cutAt)
 			ex := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(50))
 
-			outcome, err := revertOne(ex, wc, ".", "")
+			// revertOne reads the status for a file only: "M" is what
+			// the sandbox's f.txt files have.
+			target, status := ".", ""
+			if c.target != "" {
+				target, status = c.target, "M"
+			}
+			outcome, err := revertOne(ex, wc, target, status)
 			if err == nil {
 				t.Fatalf("force update returned no error, outcome %+v", outcome)
 			}
@@ -428,11 +451,15 @@ func TestForceUpdateAgainstAServerThatGivesUp(t *testing.T) {
 				}
 			}
 
-			model, _ := realCvsApp(wc, cvsBin).Update(actionDoneMsg{paths: []string{"."}, reverted: outcome, err: err})
+			model, _ := realCvsApp(wc, cvsBin).Update(actionDoneMsg{paths: []string{target}, reverted: outcome, err: err})
 			after := model.(App)
 			if c.wantFetched == "" {
-				if banner := after.notification; !strings.Contains(banner, "✗") || !strings.Contains(banner, c.wantErr) {
-					t.Errorf("banner = %q, want a failure naming %q", banner, c.wantErr)
+				what := "Force update"
+				if c.target != "" {
+					what = "Action"
+				}
+				if banner := after.notification; !strings.Contains(banner, "✗ "+what) || !strings.Contains(banner, c.wantErr) {
+					t.Errorf("banner = %q, want a failed %q naming %q", banner, what, c.wantErr)
 				}
 				return
 			}

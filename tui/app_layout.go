@@ -734,7 +734,7 @@ func entriesAmong(entries []keyEntry, bindings []*key.Binding) []keyEntry {
 	var out []keyEntry
 	for _, e := range entries {
 		for _, b := range bindings {
-			if slices.Equal(e.binding.Keys(), b.Keys()) {
+			if sameKeys(e.binding, *b) {
 				out = append(out, e)
 				break
 			}
@@ -742,6 +742,9 @@ func entriesAmong(entries []keyEntry, bindings []*key.Binding) []keyEntry {
 	}
 	return out
 }
+
+// sameKeys reports whether two bindings are bound to the same keys.
+func sameKeys(a, b key.Binding) bool { return slices.Equal(a.Keys(), b.Keys()) }
 
 // barItems renders entries as "key:description" in registry order.
 func barItems(entries []keyEntry) []string {

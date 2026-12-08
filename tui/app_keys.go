@@ -420,11 +420,13 @@ func (m *App) delegateKey(msg tea.KeyMsg) tea.Cmd {
 				m.dialog.OpenRevert(selectedPath)
 			}
 			return nil
-		case key.Matches(msg, keys.Remove) && selectedPath != "" && m.activeTab != TabHistory:
+		case key.Matches(msg, keys.Remove) && m.activeTab != TabHistory &&
+			(selectedPath != "" || len(m.filelist.marked) > 0):
 			// If files are marked, treat D as a bulk remove and surface
 			// every path in the dialog so the user can review before
-			// confirming. Otherwise fall back to the single-file flow on
-			// the cursor row.
+			// confirming — wherever the cursor is, also on a directory
+			// row. Otherwise fall back to the single-file flow on the
+			// cursor row.
 			paths := m.filelist.MarkedFiles()
 			if len(paths) == 0 {
 				paths = []string{selectedPath}

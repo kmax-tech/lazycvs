@@ -372,7 +372,7 @@ var keyRegistry = []keyEntry{
 		section: "File actions", helpDesc: "commit cursor file (or marked files)", applies: canCommit},
 	{binding: commitEditorKey, group: groupExternal, scope: scopeGlobal, tabs: []Tab{TabMarked},
 		section: "File actions", helpDesc: "commit message in $EDITOR (while input focused)"},
-	{binding: keys.Add, group: groupAct, scope: scopeCursor, tabs: []Tab{TabTree},
+	{binding: keys.Add, group: groupAct, scope: scopeCursor, tabs: fileTabs,
 		bar: 30, barSegment: "act",
 		section: "File actions", helpDesc: "add cursor file (?-status) to CVS", applies: canAdd},
 	{binding: keys.Revert, group: groupAct, scope: scopeSelection, tabs: fileTabs,
@@ -382,7 +382,7 @@ var keyRegistry = []keyEntry{
 		section: "File actions", helpDesc: "restore .lazycvs-backup (marked / dir subtree / cursor)"},
 	{binding: keys.DeleteBackups, group: groupAct, scope: scopeDirectory, tabs: fileTabs,
 		section: "File actions", helpDesc: "list the .lazycvs-backup files below the directory, to check and delete them"},
-	{binding: keys.Remove, group: groupAct, scope: scopeSelection, tabs: []Tab{TabTree},
+	{binding: keys.Remove, group: groupAct, scope: scopeSelection, tabs: fileTabs,
 		bar: 40, barSegment: "act",
 		section: "File actions", helpDesc: "remove (single file or marked set)", applies: canRemove},
 	{binding: keys.Ignore, group: groupAct, scope: scopeSelection, tabs: fileTabs,
@@ -418,10 +418,10 @@ var keyRegistry = []keyEntry{
 	{binding: keys.MarkAll, group: groupAct, scope: scopeDirectory, tabs: fileTabs,
 		bar: 80, barSegment: "act",
 		section: "File actions", helpDesc: "mark/unmark every changed file in dir"},
-	{binding: keys.ClearMarks, group: groupAct, scope: scopeSelection, tabs: fileTabs,
+	{binding: keys.ClearMarks, group: groupAct, scope: scopeSelection, tabs: []Tab{TabTree, TabFavorites, TabHistory},
 		bar: 90, barSegment: "act", applies: hasMarks,
 		section: "File actions", helpDesc: "clear ALL marks (in console: clear log)"},
-	{binding: keys.FavAdd, group: groupAct, scope: scopeDirectory, tabs: []Tab{TabFavorites},
+	{binding: keys.FavAdd, group: groupAct, scope: scopeDirectory, tabs: fileTabs,
 		bar: 100, barSegment: "act",
 		section: "File actions", helpKey: "+ / -", helpDesc: "add/remove from favorites"},
 	{binding: keys.FavDel, group: groupAct, scope: scopeDirectory, tabs: []Tab{TabFavorites},
@@ -438,18 +438,19 @@ var keyRegistry = []keyEntry{
 	{binding: keys.Filter, group: groupView, scope: scopeGlobal, tabs: fileTabs,
 		bar: 30, barSegment: "view", applies: outsideConsole,
 		section: "View & filters", helpDesc: "status filter on/off: only changed files (M/C/?/A/R/U)"},
-	{binding: keys.HideIgnored, group: groupView, scope: scopeGlobal, tabs: []Tab{TabTree},
+	{binding: keys.HideIgnored, group: groupView, scope: scopeGlobal, tabs: fileTabs,
 		bar: 40, barSegment: "view",
 		section: "View & filters", helpDesc: "toggle hide-ignored on both panes"},
 
 	// ── CVS ───────────────────────────────────────────────────────────
-	{binding: keys.Status, group: groupCVS, scope: scopeGlobal, tabs: fileTabs,
+	// s refreshes from every tab, so the entry names none.
+	{binding: keys.Status, group: groupCVS, scope: scopeGlobal,
 		bar: 10, barSegment: "cvs",
 		section: "CVS", helpDesc: "status refresh (dry-run + scan, parallel)"},
 	{binding: keys.Update, group: groupCVS, scope: scopeSelection, tabs: fileTabs,
 		bar: 20, barSegment: "cvs",
 		section: "CVS", helpDesc: "update (cvs update -d -P); a directory asks first"},
-	{binding: keys.ForceUpdate, group: groupCVS, scope: scopeSelection, tabs: fileTabs,
+	{binding: keys.ForceUpdate, group: groupCVS, scope: scopeSelection, tabs: []Tab{TabTree, TabFavorites, TabMarked},
 		section: "CVS", helpDesc: "force update (cvs update -C — overwrite!)"},
 	{binding: keys.Recent, group: groupCVS, scope: scopeDirectory, tabs: fileTabs,
 		bar: 30, barSegment: "cvs",
@@ -471,7 +472,13 @@ var keyRegistry = []keyEntry{
 	// The bulk update runs over the marked set, so with nothing marked
 	// the key does nothing — markedBulkAction's own guard.
 	{binding: keys.Update, group: groupCVS, scope: scopeSelection, tabs: []Tab{TabMarked},
-		bar: 10, barSegment: "cvs", applies: hasMarks},
+		bar: 20, barSegment: "cvs", applies: hasMarks},
+	// a and D act from the Marked tab as they do in the file tabs: a on
+	// the row under the cursor, D on the marked set.
+	{binding: keys.Add, group: groupAct, scope: scopeCursor, tabs: []Tab{TabMarked},
+		bar: 35, barSegment: "act", applies: canAdd},
+	{binding: keys.Remove, group: groupAct, scope: scopeSelection, tabs: []Tab{TabMarked},
+		bar: 45, barSegment: "act", applies: canRemove},
 
 	// ── History tab ───────────────────────────────────────────────────
 	// The action segment has three shapes: plain revision browsing, an
@@ -558,7 +565,7 @@ func barSegmentOrder(tab Tab) []string {
 	case TabMarked:
 		return []string{"act", "cvs", "hint"}
 	case TabHistory:
-		return []string{"act", "anchor", "scroll"}
+		return []string{"act", "anchor", "scroll", "cvs"}
 	default:
 		return []string{"act", "view", "cvs", "hint"}
 	}

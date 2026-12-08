@@ -1,38 +1,38 @@
 ## tree/no-selection
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
- [Action] A:mark all │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent
+ [Action] A:mark all  +:add fav │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent
 
 ## tree/cursor-on-clean-file
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
- [Action] d:diff  D:remove  e:edit  A:mark all │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent
+ [Action] d:diff  D:remove  e:edit  A:mark all  +:add fav │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent
 
 ## tree/cursor-on-conflict
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
- [Action] d:diff  c:commit  D:remove  r:revert  e:edit  A:mark all │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent │ M:merge tool
+ [Action] d:diff  c:commit  D:remove  r:revert  e:edit  A:mark all  +:add fav │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent │ M:merge tool
 
 ## tree/cursor-on-untracked
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
- [Action] d:diff  c:commit  a:add  D:remove  i:ignore  e:edit  A:mark all │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent
+ [Action] d:diff  c:commit  a:add  D:remove  i:ignore  e:edit  A:mark all  +:add fav │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent
 
 ## tree/cursor-on-directory
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
- [Action] A:mark all │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent
+ [Action] A:mark all  +:add fav │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent
 
 ## tree/three-marked
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
- 3 marked ▸ [Action] d:diff  c:commit  D:remove  r:revert  e:edit  A:mark all  x:clear marks │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent
+ 3 marked ▸ [Action] d:diff  c:commit  D:remove  r:revert  e:edit  A:mark all  x:clear marks  +:add fav │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent
 
 ## favorites
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
- [Action] A:mark all  +:add fav  -:del fav │ [View] f:view  F:filter │ [CVS] s:status  u:update  H:recent
+ [Action] A:mark all  +:add fav  -:del fav │ [View] f:view  F:filter  I:hide-ign │ [CVS] s:status  u:update  H:recent
 
 ## marked/empty
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
- no actions for this row — ? lists every key
+ [CVS] s:status
 
 ## marked/actions
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
- 2 marked ▸ [Action] c:commit  r:revert  i:ignore  d:diff  space:unmark  x:clear marks │ [CVS] u:update
+ 2 marked ▸ [Action] c:commit  r:revert  i:ignore  d:diff  D:remove  space:unmark  x:clear marks │ [CVS] s:status  u:update
 
 ## marked/commit-input
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
@@ -40,21 +40,21 @@
 
 ## history/revisions
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
- [Action] d:diff  b:blame  e:edit  E:diff tool  w:vs working  R:restore rev │ space:anchor │ </>:scroll
+ [Action] d:diff  b:blame  e:edit  E:diff tool  w:vs working  R:restore rev │ space:anchor │ </>:scroll │ [CVS] s:status
 
 ## history/diff
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
- [Diff] p:side-by-side  b:blame  e:edit  E:diff tool  w:vs working │ space:anchor │ </>:scroll
+ [Diff] p:side-by-side  b:blame  e:edit  E:diff tool  w:vs working │ space:anchor │ </>:scroll │ [CVS] s:status
 
 ## history/compare-pair
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?:help │ esc:back │ q:quit
- [Compare] p:side-by-side  b:blame  E:diff tool  M:merge tool  w:vs working  esc:back │ space:anchor │ </>:scroll
+ [Compare] p:side-by-side  b:blame  E:diff tool  M:merge tool  w:vs working  esc:back │ space:anchor │ </>:scroll │ [CVS] s:status
 
 ## tree/narrow-80
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:history │ /:search │ ?…
- [Action] d:diff  c:commit  D:remove  r:revert  e:edit  A:mark all  +6 (?)
+ [Action] d:diff  c:commit  D:remove  r:revert  e:edit  A:mark all  +7 (?)
 
 ## tree/narrow-60
  j/k:nav │ C-h/C-l:pane │ 1:files │ 2:fav │ 3:marked │ 4:hi…
- [Action] d:diff  c:commit  D:remove  r:revert  +8 (?)
+ [Action] d:diff  c:commit  D:remove  r:revert  +9 (?)
 

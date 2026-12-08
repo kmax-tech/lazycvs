@@ -278,9 +278,10 @@ func TestLiveActionsFollowTheCursorRow(t *testing.T) {
 			want: []string{"i", "c", "x"}, unwant: []string{"r"},
 		},
 		{
-			name: "empty marked tab advertises nothing",
+			// s refreshes the status from every tab (issue 025, item 14).
+			name: "empty marked tab advertises nothing that needs a mark",
 			ctx:  keyContext{tab: TabMarked, focus: PanelLeft},
-			want: []string{}, unwant: []string{"c", "u", "r", "x"},
+			want: []string{"s"}, unwant: []string{"c", "u", "r", "x", "D", "a"},
 		},
 	}
 

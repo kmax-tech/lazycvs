@@ -1,0 +1,32 @@
+# Plan: Die offenen Punkte aus TODO.md abarbeiten, die ohne Server und ohne Max am Gerät lösbar sind
+
+**Stand:** 2026-12-08 · Schritt 1 von 8 · arbeitet
+
+**Ziel.** Vier bekannte Fehler sind behoben, die Befunde der zwei Audits (Tasten vom 2026-11-11, Doppelungen vom 2026-12-07) sind abgearbeitet, und der Statusfilter lässt sich auf einen einzelnen Status stellen. Auftrag von Max am 2026-12-08.
+
+**Fertig, wenn:** `make check` läuft mit Exit 0, jeder behobene Fehler hat einen Test, der einmal rot war, und in `TODO.md` stehen nur noch die Punkte, die den echten Server oder Max am Gerät brauchen.
+
+## Schritte
+
+1. → Das Ignorieren mehrerer markierter Dateien meldet einen Schreibfehler der `.cvsignore` (`markedBulkIgnore`, `tui/app_actions.go`).
+2. ○ Die Update-Vorschau listet auch Dateien, die zum Löschen vorgemerkt sind (`R`).
+3. ○ Die obere Zeile der Tastenleiste nennt während einer Prüfung keine gesperrten Tasten mehr.
+4. ○ Test für den Abbruch der Wiederholung beim Status-Abruf (`retryGiveUpAfter`, `tui/app_status.go`).
+5. ○ Tasten-Audit (`issues/025-keymap-audit-2026-11-11.md`), je ein Commit:
+   - `docs/USER_GUIDE.md` stimmt mit dem Code überein (Punkte 5–10 der Liste dort).
+   - Die Tastenleiste zeigt die Tasten, wo sie wirken, und bietet `D` nicht an, wo es nichts tut (Punkte 4, 14).
+   - Die Hilfe nennt alle Tasten (Punkte 15, 18).
+   - Kleineres (Punkte 12, 17, 19, 32, 33).
+6. ○ Zehn kleinere Doppelungen (`dev/AUDIT-2026-12-07-homes.md`, Befunde 7–9, 13, 15–21), je Befund ein Commit.
+7. ○ Statusfilter auf einen einzelnen Status: `F` öffnet ein Auswahlfenster (alle, nur mit Status, nur `M`, nur `C`, nur `?`, nur `U`), jede Zeile mit eigener Taste und anklickbar.
+8. ○ `TODO.md` nachziehen, diesen Plan entfernen.
+
+## Entscheidungen
+
+- Die Tasten `u`/`U`/`esc` in der Update-Ansicht bleiben (statt `y`/`r`/`n`): Ja von Max, 2026-12-08.
+- Einzelfilter nach Status: Max fragte am 2026-12-08, ob das als Auswahlfenster mit direkter Auswahl geht. Geht und wird so gebaut (Schritt 7); Tasten und Aussehen sind mein Vorschlag, ein Ja von Max dazu steht aus.
+
+## Geprüft und nicht geprüft
+
+- Geprüft: noch nichts.
+- Nicht geprüft: alles, was den echten Server braucht, bleibt in `TODO.md`.

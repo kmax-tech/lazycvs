@@ -796,12 +796,12 @@ func (m *App) delegateKey(msg tea.KeyMsg) tea.Cmd {
 		// focus with nothing to report); starting from the height
 		// currently in effect keeps the first press a small step
 		// rather than a jump back to the configured size.
-		switch msg.String() {
-		case "+", "=":
+		switch {
+		case key.Matches(msg, consoleGrowKey):
 			m.consoleOverride = min(m.consoleH()+3, max(consoleCollapsed, m.height/2))
 			m.updateSizes()
 			return nil
-		case "-", "_":
+		case key.Matches(msg, consoleShrinkKey):
 			m.consoleOverride = max(m.consoleH()-3, 3)
 			m.updateSizes()
 			return nil

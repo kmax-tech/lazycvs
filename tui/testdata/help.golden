@@ -156,7 +156,8 @@ Console
   F           cycle filter: compact → verbose →
               errors → slow
   + / -       grow / shrink the console panel (when
-              focused)
+              focused); = and _ do the same without
+              Shift
   x           clear panel (session log file keeps
               everything)
 

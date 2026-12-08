@@ -294,8 +294,10 @@ func outsideConsole(ctx keyContext) bool { return ctx.focus != PanelConsole }
 var (
 	commitEditorKey = key.NewBinding(key.WithKeys("ctrl+e"),
 		key.WithHelp("C-e", "commit message in $EDITOR"))
-	consoleResizeKey = key.NewBinding(key.WithKeys("+", "-"),
+	consoleGrowKey = key.NewBinding(key.WithKeys("+", "="),
 		key.WithHelp("+ / -", "grow / shrink console"))
+	consoleShrinkKey = key.NewBinding(key.WithKeys("-", "_"),
+		key.WithHelp("-", "shrink console"))
 	// viewportOwnKeys are the paging keys every Bubble Tea viewport
 	// brings along (bubbles viewport.DefaultKeyMap); no pane here
 	// overrides them, so they act wherever the pane's own handler does
@@ -546,8 +548,9 @@ var keyRegistry = []keyEntry{
 	// ── Console ───────────────────────────────────────────────────────
 	{binding: keys.Filter, group: groupConsole, scope: scopeGlobal, applies: inConsole,
 		section: "Console", helpDesc: "cycle filter: compact → verbose → errors → slow"},
-	{binding: consoleResizeKey, group: groupConsole, scope: scopeGlobal, applies: inConsole,
-		section: "Console", helpDesc: "grow / shrink the console panel (when focused)"},
+	{binding: consoleGrowKey, group: groupConsole, scope: scopeGlobal, applies: inConsole,
+		section: "Console", helpDesc: "grow / shrink the console panel (when focused); = and _ do the same without Shift"},
+	{binding: consoleShrinkKey, group: groupConsole, scope: scopeGlobal, applies: inConsole},
 	{binding: keys.Clear, group: groupConsole, scope: scopeGlobal, applies: inConsole,
 		section: "Console", helpDesc: "clear panel (session log file keeps everything)"},
 }

@@ -718,7 +718,7 @@ func (m DialogModel) Update(msg tea.Msg) (DialogModel, tea.Cmd) {
 		case DialogInTheWay:
 			return m.updateInTheWay(msg)
 		case DialogNotice:
-			if key.Matches(msg, keys.Escape) || msg.String() == "q" {
+			if key.Matches(msg, keys.Escape) || key.Matches(msg, keys.Quit) {
 				m.Close()
 				return m, nil
 			}
@@ -748,11 +748,11 @@ func (m DialogModel) Update(msg tea.Msg) (DialogModel, tea.Cmd) {
 				}
 				return m, nil
 			}
-			if msg.String() == "/" {
+			if key.Matches(msg, keys.Search) {
 				m.helpFiltering = true
 				return m, nil
 			}
-			if key.Matches(msg, keys.Escape) || msg.String() == "?" || msg.String() == "q" {
+			if key.Matches(msg, keys.Escape) || key.Matches(msg, keys.Help) || key.Matches(msg, keys.Quit) {
 				if m.helpFilter != "" {
 					// First Esc drops the filter, second closes: the
 					// same "one layer at a time" rule the History tab
@@ -815,7 +815,7 @@ func (m DialogModel) recentVisibleRows() int {
 func (m DialogModel) updateRecent(msg tea.KeyMsg) (DialogModel, tea.Cmd) {
 	last := max(0, len(m.recentEntries)-1)
 	switch {
-	case key.Matches(msg, keys.Escape), msg.String() == "q", msg.String() == "H":
+	case key.Matches(msg, keys.Escape), key.Matches(msg, keys.Quit), key.Matches(msg, keys.Recent):
 		m.Close()
 		return m, nil
 	case msg.String() == "r":
@@ -984,7 +984,7 @@ func (m DialogModel) updateIgnore(msg tea.KeyMsg) (DialogModel, tea.Cmd) {
 		return m, func() tea.Msg {
 			return ignoreMsg{path: path, choice: choice}
 		}
-	case "esc":
+	case keys.Escape.Keys()[0]:
 		m.Close()
 		return m, nil
 	}
@@ -1070,7 +1070,7 @@ func (m DialogModel) updateConflict(msg tea.KeyMsg) (DialogModel, tea.Cmd) {
 		path := m.path
 		m.Close()
 		return m, openEditor(path)
-	case "esc":
+	case keys.Escape.Keys()[0]:
 		m.Close()
 		return m, nil
 	}

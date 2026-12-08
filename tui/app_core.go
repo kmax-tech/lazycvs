@@ -1648,6 +1648,9 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.markedTab.Refresh(m.filelist.marked, m.resolveFileStatus)
 		return m, tea.Batch(m.markedBulkAction("revert", msg.paths), tick)
 
+	case deleteBackupsMsg:
+		return m, m.deleteBackups(msg.dir, msg.backups)
+
 	case reviewTickMsg:
 		return m, m.handleReviewTick()
 

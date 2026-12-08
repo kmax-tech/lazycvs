@@ -35,7 +35,7 @@ The app follows a strict **data/rendering separation**: the CVS layer produces G
   - `log.go` / `status.go` — parsers for `cvs log`, `cvs status` (`cvs annotate` output is shown as cvs prints it)
   - `commandlog.go` — Ring buffer with unread-error counter
 - **`tui/`** — Bubble Tea TUI (lazygit-style panels). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the file split, message flow, and central commit/remove/update pattern.
-- **`fs/`** — filesystem helpers (binary detection, local-vs-server compare)
+- **`fs/`** — filesystem helpers (binary detection, local-vs-server compare, finding backup copies)
 - **`config/`** — TOML config via `BurntSushi/toml` (with `sahilm/fuzzy` the only external dependencies outside charmbracelet/*)
 - **`scripts/demo.py`** — generates a self-contained CVS working copy with history + a real merge conflict for end-to-end testing
 

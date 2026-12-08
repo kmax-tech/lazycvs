@@ -380,6 +380,8 @@ var keyRegistry = []keyEntry{
 		section: "File actions", helpDesc: "revert the cursor file, or every marked M/C file", applies: canRevert},
 	{binding: keys.RestoreBackup, group: groupAct, scope: scopeSelection,
 		section: "File actions", helpDesc: "restore .lazycvs-backup (marked / dir subtree / cursor)"},
+	{binding: keys.DeleteBackups, group: groupAct, scope: scopeDirectory, tabs: fileTabs,
+		section: "File actions", helpDesc: "delete every .lazycvs-backup below the directory (asks first)"},
 	{binding: keys.Remove, group: groupAct, scope: scopeSelection, tabs: []Tab{TabTree},
 		bar: 40, barSegment: "act",
 		section: "File actions", helpDesc: "remove (single file or marked set)", applies: canRemove},

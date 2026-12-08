@@ -38,6 +38,7 @@ type keyMap struct {
 	Restore       key.Binding
 	RestoreBackup key.Binding
 	Remove        key.Binding
+	DeleteBackups key.Binding
 	Edit          key.Binding
 	EditDiff      key.Binding
 	Merge         key.Binding
@@ -121,6 +122,7 @@ var keys = keyMap{
 	Restore:       key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "restore rev")),
 	RestoreBackup: key.NewBinding(key.WithKeys("B"), key.WithHelp("B", "restore backup")),
 	Remove:        key.NewBinding(key.WithKeys("D"), key.WithHelp("D", "remove")),
+	DeleteBackups: key.NewBinding(key.WithKeys("X"), key.WithHelp("X", "delete backups")),
 	// ctrl+e is a picker-vocabulary alias of e (fzf/yazi-style pickers use
 	// C-e = "open in editor"); the Marked tab's commit input consumes ctrl+e
 	// first (multi-line message in $EDITOR), so the alias only fires on files.

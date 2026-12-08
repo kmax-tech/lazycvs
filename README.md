@@ -141,6 +141,7 @@ The tab bar's right side carries the context: module, the sticky tag of the dire
 | `c` | commit (universal — `?` files get cvs-add first) |
 | `r` | revert (`cvs update -C`, with backup) |
 | `D` | remove (`cvs remove -f`) |
+| `X` | delete every `.lazycvs-backup` below the directory, after a question that lists them |
 | `e` / `Ctrl-e` | open in `$EDITOR` |
 | `E` | open in configured external diff tool |
 | `M` | open in configured external merge tool — conflict sides on a `C` file, or the selected revision pair in the History tab |

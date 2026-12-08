@@ -35,6 +35,7 @@ const (
 	DialogCheckoutRoot   // CVSROOT input (lazycvs init)
 	DialogCheckoutModule // module picker after `cvs co -c` returns
 	DialogRecent         // recent repository changes (`H`), Enter jumps to History
+	DialogDeleteBackups  // delete the .lazycvs-backup files below a directory (`X`)
 )
 
 type DialogModel struct {
@@ -312,6 +313,14 @@ func (m *DialogModel) OpenForceUpdate(paths []string) {
 	m.files = paths
 }
 
+// OpenDeleteBackups asks whether to delete backups, the backup copies
+// found below dir (both as working-copy paths).
+func (m *DialogModel) OpenDeleteBackups(dir string, backups []string) {
+	m.kind = DialogDeleteBackups
+	m.path = dir
+	m.files = backups
+}
+
 // OpenInTheWay opens the resolution dialog for paths CVS reported as
 // "move away" — local files that blocked the server's version from
 // being pulled. The user picks one action that applies to all paths
@@ -414,6 +423,13 @@ type conflictResolveMsg struct {
 }
 type forceUpdateMsg struct {
 	paths []string
+}
+
+// deleteBackupsMsg is the yes to the delete-backups question: delete
+// backups, the copies the question listed below dir.
+type deleteBackupsMsg struct {
+	dir     string
+	backups []string
 }
 
 // inTheWayChoice is the action the user picked in the "move away"
@@ -709,6 +725,8 @@ func (m DialogModel) Update(msg tea.Msg) (DialogModel, tea.Cmd) {
 			return m.updateConflict(msg)
 		case DialogForceUpdate:
 			return m.updateForceUpdate(msg)
+		case DialogDeleteBackups:
+			return m.updateDeleteBackups(msg)
 		case DialogInTheWay:
 			return m.updateInTheWay(msg)
 		case DialogNotice:
@@ -1000,6 +1018,21 @@ func (m DialogModel) updateForceUpdate(msg tea.KeyMsg) (DialogModel, tea.Cmd) {
 	return m, nil
 }
 
+func (m DialogModel) updateDeleteBackups(msg tea.KeyMsg) (DialogModel, tea.Cmd) {
+	switch {
+	case key.Matches(msg, keys.Yes):
+		dir, backups := m.path, m.files
+		m.Close()
+		return m, func() tea.Msg {
+			return deleteBackupsMsg{dir: dir, backups: backups}
+		}
+	case key.Matches(msg, keys.No), key.Matches(msg, keys.Escape):
+		m.Close()
+		return m, nil
+	}
+	return m, nil
+}
+
 // updateInTheWay handles the "move away" resolution dialog. The chosen
 // action applies to every blocking path; per-file editing isn't
 // supported (rare enough that the user can drop to the shell).
@@ -1091,6 +1124,8 @@ func (m DialogModel) View() string {
 		content = m.viewConflict()
 	case DialogForceUpdate:
 		content = m.viewForceUpdate()
+	case DialogDeleteBackups:
+		content = m.viewDeleteBackups()
 	case DialogInTheWay:
 		content = m.viewInTheWay()
 	case DialogNotice:
@@ -1364,6 +1399,30 @@ func (m DialogModel) viewForceUpdate() string {
 	}
 	b.WriteString("\n" + lipgloss.NewStyle().Foreground(colorConflict).Render("Local changes are replaced — copies stay as .#<file>.<rev> / <file>.lazycvs-backup") + "\n\n")
 	b.WriteString(helpStyle.Render("y:confirm  n:cancel"))
+	return b.String()
+}
+
+// deleteBackupsFixedLines is what the delete-backups question needs
+// besides its file list: border and padding (4), title and blank (2),
+// headline and blank (2), the "… more" line (1), blank (1), the two
+// lines on what is lost and what stays (2), blank (1), help (1).
+const deleteBackupsFixedLines = 14
+
+func (m DialogModel) viewDeleteBackups() string {
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("Delete Backups") + "\n\n")
+	fmt.Fprintf(&b, "Delete %s %s?\n\n", countLabel(len(m.files), "backup"), belowDir(m.path))
+	inner := dialogBoxWidth(m.width) - 4
+	shown, more := inTheWayListing(m.files, m.height-deleteBackupsFixedLines, inner-2)
+	for _, f := range shown {
+		b.WriteString("  " + f + "\n")
+	}
+	if more > 0 {
+		fmt.Fprintf(&b, "  … and %d more\n", more)
+	}
+	b.WriteString("\n" + lipgloss.NewStyle().Foreground(colorConflict).Render("Each holds a file as it was before it was replaced.") + "\n")
+	b.WriteString("The files themselves and cvs's .#<file>.<rev> stay.\n\n")
+	b.WriteString(helpStyle.Render("y:delete  n:cancel"))
 	return b.String()
 }
 

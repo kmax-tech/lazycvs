@@ -34,8 +34,9 @@ Both behave correctly; neither needed a change. They are cases of `TestForceUpda
 
 In every one of these runs cvs had already written its own copy `.#f.txt.<rev>` of the local file ("Locally modified f.txt moved to …") although the file was not replaced. The local file is still there with its changes; the copy is a leftover.
 
+Restoring a revision (`cvs update -C -r <rev> <file>`, `doRestoreRev` in `tui/dialog.go`) was tried the same way: `TestRestoreRevisionAgainstAServerThatGivesUp`. A cut between the pieces of the file's line is reported as "stopped after a partial answer" (red against the commit before this fix: "restore returned no error"); a cut between the line and the content makes cvs abort, as above. In both the file keeps its local change and the banner names the error. A third case runs the same call against a server that works.
+
 ## Not checked
 
-- `cvs update -C -r <rev> <file>` (restore a revision, `tui/dialog.go`) gets the same rule through `Failure` but has no test with a server that gives up.
 - A plain `cvs update` (without `-C`) is not read this way: the executor does not count its exit 1 as success, so every exit other than 0 is already a failure.
 - The real remote server.

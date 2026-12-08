@@ -224,20 +224,20 @@ func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
 			// The server sends "M ? a/new.txt" first and opens every
 			// modified file's line with "MT text M ": the cut falls
 			// between the two, on a line boundary of what cvs prints.
-			server: cutAt, cutAt: "MT text M",
+			server: cuttingServer, cutAt: "MT text M",
 			wantErr: "stopped after a partial answer: Fatal server error: disk full"},
 		// The server sends a file's line in pieces — "MT text M ",
 		// "MT fname b/f.txt", "MT newline". Giving up between them
 		// leaves "M " or "M b/f.txt" without its newline on stdout, and
 		// used to read as a modified file named after the error.
 		{name: "the server gives up after a file's status letter",
-			server: cutAt, cutAt: "MT fname b/f.txt",
+			server: cuttingServer, cutAt: "MT fname b/f.txt",
 			wantErr: "stopped in the middle of a line: Fatal server error: disk full"},
 		{name: "the server gives up before the end of a file's line",
-			server: cutAt, cutAt: "MT newline",
+			server: cuttingServer, cutAt: "MT newline",
 			wantErr: "stopped in the middle of a line: Fatal server error: disk full"},
 		{name: "the server gives up in the middle of cvs status",
-			server: cutAt, cutAt: "Examining b",
+			server: cuttingServer, cutAt: "Examining b",
 			wantUnanswered: "b"},
 		{name: "the server greets, then works",
 			server:      `echo "Welcome to the server"; exec ` + realServer,
@@ -328,12 +328,13 @@ func TestStatusRefreshAgainstARefusingServer(t *testing.T) {
 }
 
 // Scripts standing in for `cvs server` (see scriptedServerSandbox).
-// realServer is the real cvs server; cutAt pipes its answer through awk,
+// realServer is the real cvs server; cuttingServer pipes its answer
+// through awk,
 // which replaces the first line containing $CUT_AT and everything after
 // it with the error a server sends when it gives up.
 const (
-	realServer = `"$REAL_CVS" "$@"`
-	cutAt      = realServer + ` | awk -v pat="$CUT_AT" '{ if (index($0, pat)) { print "E Fatal server error: disk full"; print "error  "; fflush(); exit } print; fflush() }'`
+	realServer    = `"$REAL_CVS" "$@"`
+	cuttingServer = realServer + ` | awk -v pat="$CUT_AT" '{ if (index($0, pat)) { print "E Fatal server error: disk full"; print "error  "; fflush(); exit } print; fflush() }'`
 )
 
 // scriptedServerSandbox is a checkout reached through :fork: with the
@@ -418,7 +419,7 @@ func TestForceUpdateAgainstAServerThatGivesUp(t *testing.T) {
 			wantErr: "[update aborted]: bad entries line"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			cvsBin, wc := scriptedServerSandbox(t, cutAt, c.cutAt)
+			cvsBin, wc := scriptedServerSandbox(t, cuttingServer, c.cutAt)
 			ex := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(50))
 
 			// revertOne reads the status for a file only: "M" is what
@@ -468,6 +469,59 @@ func TestForceUpdateAgainstAServerThatGivesUp(t *testing.T) {
 			}
 			if _, listed := after.review.entries[c.wantFetched]; !listed || len(after.review.entries) != 1 {
 				t.Errorf("review lists %v, want %s alone", after.review.entries, c.wantFetched)
+			}
+		})
+	}
+}
+
+// Restoring a revision (`cvs update -C -r <rev> <file>`) is a force
+// update too: a server that gives up must come back as an error, and the
+// file must keep its local change. The last case is the same call with
+// a server that works, so the two before it fail for the cut alone.
+func TestRestoreRevisionAgainstAServerThatGivesUp(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		server  string
+		cutAt   string
+		wantErr string // part of the error; "" = the restore must succeed
+	}{
+		{name: "between the pieces of the file's line", server: cuttingServer, cutAt: "MT fname b/f.txt",
+			wantErr: "stopped after a partial answer: Fatal server error: disk full"},
+		{name: "between the file's line and its content", server: cuttingServer, cutAt: "mod/b/f.txt",
+			wantErr: "[update aborted]: bad entries line"},
+		{name: "a server that works", server: realServer},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cvsBin, wc := scriptedServerSandbox(t, c.server, c.cutAt)
+			ex := cvs.NewCVSExecutor(wc, cvsBin, 30*time.Second, cvs.NewCommandLog(50))
+
+			// 1.1.1.1 is the revision the sandbox's import created.
+			msg := doRestoreRev(ex, "b/f.txt", "1.1.1.1")().(actionDoneMsg)
+			content, err := os.ReadFile(filepath.Join(wc, "b", "f.txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.wantErr == "" {
+				if msg.err != nil {
+					t.Fatalf("restore failed: %v", msg.err)
+				}
+				if string(content) != "one\n" {
+					t.Errorf("b/f.txt = %q, want the revision's content", content)
+				}
+				return
+			}
+			if msg.err == nil {
+				t.Fatalf("restore returned no error")
+			}
+			if !strings.Contains(msg.err.Error(), c.wantErr) {
+				t.Errorf("error = %q, want it to contain %q", msg.err, c.wantErr)
+			}
+			if string(content) != "changed\n" {
+				t.Errorf("b/f.txt = %q, want the local change kept", content)
+			}
+			model, _ := realCvsApp(wc, cvsBin).Update(msg)
+			if banner := model.(App).notification; !strings.Contains(banner, "✗ Action") || !strings.Contains(banner, c.wantErr) {
+				t.Errorf("banner = %q, want a failed action naming %q", banner, c.wantErr)
 			}
 		})
 	}

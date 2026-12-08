@@ -1361,7 +1361,10 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case revertMsg:
 		m.setProgress(fmt.Sprintf("⟳ Reverting %s…", filepath.Base(msg.path)))
-		return m, doRevert(m.exec, msg.path, m.resolveFileStatus(msg.path))
+		// One file through the path every revert takes: checked,
+		// backed up, then reverted by its status.
+		return m, revertPathsCmd(m.exec, []string{msg.path},
+			map[string]string{msg.path: m.resolveFileStatus(msg.path)})
 
 	case revertBulkMsg:
 		// Mirror the dispatch in markedBulkAction("revert", …) but with

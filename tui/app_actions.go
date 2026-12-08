@@ -57,9 +57,9 @@ func validatePaths(exec *cvs.CVSExecutor, paths ...string) error {
 	return nil
 }
 
-// revertPathsCmd is the async bulk revert shared by the Marked tab
-// dispatch and the confirmation-dialog dispatch — one loop, one
-// backup pass, so the two flows can't drift apart. statuses decides
+// revertPathsCmd is the one async revert: the single-file dialog, the
+// Marked tab dispatch and the bulk confirmation dialog all go through
+// it — one path check, one backup pass, one loop. statuses decides
 // the per-path cvs sequence (see revertOne).
 func revertPathsCmd(exec *cvs.CVSExecutor, paths []string, statuses map[string]string) tea.Cmd {
 	if err := validatePaths(exec, paths...); err != nil {
@@ -552,9 +552,7 @@ func revertDir(exec *cvs.CVSExecutor, workDir, path string) (revertOutcome, erro
 const refetchChunk = 200
 
 // markedBulkPrepareBackups writes a <path>.lazycvs-backup for every
-// path that's still on disk *before* the revert goroutine touches it.
-// Mirrors the per-file backup doRevert already writes for the
-// dialog-driven single-file revert, but lifts it out of the goroutine
+// path that's still on disk *before* the revert goroutine touches it,
 // so the backups are guaranteed in place before any `rm` lands.
 func markedBulkPrepareBackups(exec *cvs.CVSExecutor, paths []string) {
 	n := 0

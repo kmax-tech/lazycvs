@@ -539,24 +539,6 @@ func doCommit(exec *cvs.CVSExecutor, message string, untracked, files []string) 
 	}
 }
 
-// doRevert reverts a single file driven by the per-file Revert dialog.
-// status is the file's current CVS status code (M/C/…) captured at the
-// time of dispatch — needed so revertOne can pick the right cvs
-// sequence (update -C for M; rm + update for C, see comment there).
-func doRevert(exec *cvs.CVSExecutor, path, status string) tea.Cmd {
-	return func() tea.Msg {
-		// Create backup. path is relative to the working copy — join
-		// with WorkDir so the backup works no matter which directory
-		// lazycvs was launched from (cwd and WorkDir often differ when
-		// the user starts from a subdir or via the lcvs shell helper).
-		if writeBackupFile(exec.WorkDir, path) {
-			exec.Log.LogFileOp("cp "+path+" "+path+backupSuffix+"  # pre-revert safety copy", nil)
-		}
-		outcome, err := revertOne(exec, exec.WorkDir, path, status)
-		return actionDoneMsg{paths: []string{path}, err: err, reverted: outcome}
-	}
-}
-
 // doRestoreRev runs `cvs update -C -r <rev> <path>` to forcibly check
 // out the given revision into the working copy. Any local changes
 // (M/C/A) are discarded; the user already confirmed in the dialog.
@@ -564,9 +546,12 @@ func doRevert(exec *cvs.CVSExecutor, path, status string) tea.Cmd {
 // banner, refreshes status for the dir, and invalidates the History
 // cache for the path.
 func doRestoreRev(exec *cvs.CVSExecutor, path, rev string) tea.Cmd {
+	if err := validatePaths(exec, path); err != nil {
+		return func() tea.Msg { return actionDoneMsg{paths: []string{path}, err: err} }
+	}
 	return func() tea.Msg {
-		// Backup mirrors doRevert: keep a copy of whatever's on disk in
-		// case the user decides the restore was a mistake.
+		// As a revert does: keep a copy of whatever's on disk in case
+		// the user decides the restore was a mistake.
 		if writeBackupFile(exec.WorkDir, path) {
 			exec.Log.LogFileOp("cp "+path+" "+path+backupSuffix+"  # pre-restore safety copy", nil)
 		}

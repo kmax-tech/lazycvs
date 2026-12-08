@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -106,5 +107,18 @@ func TestNoticeDialogIgnoresP(t *testing.T) {
 	d, _ = d.Update(runeKey("q"))
 	if d.Active() {
 		t.Error("q did not close the notice dialog")
+	}
+}
+
+// Restoring a revision checks its path like every other action: a path
+// outside the working copy is refused before cvs runs.
+func TestRestoreRevisionRefusesAPathOutsideTheWorkingCopy(t *testing.T) {
+	app, argsFile := reviewTestApp(t)
+	msg := doRestoreRev(app.exec, "../outside.txt", "1.1")().(actionDoneMsg)
+	if msg.err == nil {
+		t.Error("restore of ../outside.txt returned no error")
+	}
+	if _, err := os.Stat(argsFile); err == nil {
+		t.Error("cvs was run for a path outside the working copy")
 	}
 }

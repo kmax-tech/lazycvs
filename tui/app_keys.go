@@ -466,21 +466,21 @@ func (m *App) delegateKey(msg tea.KeyMsg) tea.Cmd {
 			}
 			return nil
 		case key.Matches(msg, keys.DeleteBackups) && (m.activeTab == TabTree || m.activeTab == TabFavorites):
-			// The directory the backups are deleted below is the one in
-			// view, whichever pane has the focus: the directory under
+			// X opens the backup review (backupreview.go) for the
+			// directory in view, whichever pane has the focus: the directory under
 			// the tree cursor, which is also what the file pane lists
 			// (updateFileList); with the cursor on a file row of the
 			// tree, or in the Favorites tab, the directory the file
-			// pane lists. The question names it.
+			// pane lists. The review's title names it.
 			dir := m.filelist.dir
 			if node := m.tree.SelectedNode(); m.activeTab == TabTree && node != nil && node.IsDir {
 				dir = node.Path
 			}
 			if dir == "" {
 				// Nothing listed yet (before the first build of the file pane).
-				return m.setResult("No directory in view to delete backups below", false)
+				return m.setResult("No directory in view to look for backups below", false)
 			}
-			return m.askDeleteBackups(dir)
+			return m.startBackupReview(dir)
 		case key.Matches(msg, keys.Space) && m.focus == PanelLeft && (m.activeTab == TabTree || m.activeTab == TabFavorites):
 			node := m.tree.SelectedNode()
 			if node != nil {

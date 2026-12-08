@@ -63,8 +63,9 @@ File actions
               marked M/C file
   B           restore .lazycvs-backup (marked / dir
               subtree / cursor)
-  X           delete every .lazycvs-backup below
-              the directory (asks first)
+  X           list the .lazycvs-backup files below
+              the directory, to check and delete
+              them
   D           remove (single file or marked set)
   i           ignore — add pattern to .cvsignore
   e           edit in $EDITOR

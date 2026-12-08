@@ -246,35 +246,21 @@ func (r updateReview) shownCode(code string) string {
 // size, or false when it is not on disk (a file that exists only on
 // the server).
 func (r updateReview) listing(sizeOf func(path string) (int64, bool)) (dir string, files []cvs.FileEntry, subDirs []SubDirGroup) {
-	prefix := dirPrefix(r.target)
-	groups := make(map[string]*SubDirGroup)
+	var entries []cvs.FileEntry
 	for path, code := range r.entries {
 		if !pathUnder(r.target, path) {
 			continue
 		}
 		size, onDisk := sizeOf(path)
-		entry := cvs.FileEntry{Path: path, Status: r.shownCode(code), Size: size, ServerOnly: !onDisk, IsDir: code == "+"}
-		rel := strings.TrimPrefix(path, prefix)
-		slash := strings.Index(rel, "/")
-		if slash < 0 {
-			files = append(files, entry)
-			continue
-		}
-		name := rel[:slash]
-		g := groups[name]
-		if g == nil {
-			g = &SubDirGroup{Name: name, Path: prefix + name}
-			groups[name] = g
-		}
-		g.Files = append(g.Files, entry)
-		addStatusToCount(&g.Counts, code)
+		entries = append(entries, cvs.FileEntry{Path: path, Status: r.shownCode(code), Size: size, ServerOnly: !onDisk, IsDir: code == "+"})
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
-	for _, g := range groups {
-		sort.Slice(g.Files, func(i, j int) bool { return g.Files[i].Path < g.Files[j].Path })
-		subDirs = append(subDirs, *g)
+	files, subDirs = groupBelow(r.target, entries)
+	// The groups count by the entries' own codes, not by the codes shown.
+	for i := range subDirs {
+		for _, f := range subDirs[i].Files {
+			addStatusToCount(&subDirs[i].Counts, r.entries[f.Path])
+		}
 	}
-	sort.Slice(subDirs, func(i, j int) bool { return subDirs[i].Path < subDirs[j].Path })
 	return r.target, files, subDirs
 }
 

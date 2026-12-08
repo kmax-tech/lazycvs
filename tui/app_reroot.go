@@ -84,6 +84,7 @@ func (m *App) switchWorkDir(abs string) tea.Cmd {
 
 	// A review belongs to the working copy it was asked in.
 	m.dropReview()
+	m.dropBackupReview()
 
 	list := NewFileListModel()
 	list.marked = marks

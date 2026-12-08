@@ -243,6 +243,11 @@ func (m *App) updateFileListForDir(dir string) {
 		m.setReviewFileList()
 		return
 	}
+	// So does a backup review: it lists the backups it found.
+	if m.backups.listsFiles() {
+		m.setBackupFileList()
+		return
+	}
 	// CVS pins stickiness per directory, so the header's branch has to
 	// follow the directory on screen rather than the checkout root.
 	m.sticky = cvs.ReadSticky(filepath.Join(m.exec.WorkDir, dir))

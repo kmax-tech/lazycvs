@@ -449,6 +449,18 @@ func (m App) filesTitleWord() string {
 	if m.review.listsFiles() {
 		return "Update"
 	}
+	switch {
+	case m.backups.phase == backupsDone && m.backups.incomplete():
+		return "Backups, result (the search was incomplete)"
+	case m.backups.phase == backupsDone:
+		return "Backups, result"
+	case m.backups.listsFiles() && m.backups.incomplete():
+		// In the title, because it has to stay on screen as long as
+		// the list does: the list is not all there is.
+		return "Backups, search incomplete"
+	case m.backups.listsFiles():
+		return "Backups"
+	}
 	return "Files"
 }
 
@@ -461,7 +473,7 @@ func (m App) filesTitleWord() string {
 // "bibliographies" alone does not say which checkout an update changed.
 func (m App) filesTitle(shortPath string) string {
 	where := shortPath
-	if m.review.listsFiles() || m.review.phase == reviewResult {
+	if m.review.listsFiles() || m.review.phase == reviewResult || m.backups.listsFiles() {
 		where = tildePath(filepath.Join(m.exec.WorkDir, m.filelist.dir))
 	}
 	return m.filesTitleWord() + " — " + where
@@ -687,6 +699,9 @@ func (m App) renderKeybar() string {
 		// A review replaces the action row: the keys that count now
 		// are its own, and the row says what they decide.
 		actions = truncateRow(keyStyle.Render(m.review.barText(m.targetLabel(m.review.target), time.Now())), m.width)
+	}
+	if m.backups.active() {
+		actions = truncateRow(keyStyle.Render(m.backups.barText(m.targetLabel(m.backups.dir))), m.width)
 	}
 	return " " + nav + "\n " + actions
 }

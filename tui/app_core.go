@@ -448,6 +448,8 @@ type App struct {
 	dialog    DialogModel
 	// review is the update review in progress, if any (updatereview.go).
 	review updateReview
+	// backups is the backup review in progress, if any (backupreview.go).
+	backups backupReview
 
 	exec   *cvs.CVSExecutor
 	cmdLog *cvs.CommandLog
@@ -918,7 +920,7 @@ func (m *App) revealPath(target string) tea.Cmd {
 }
 
 // handleKey runs the key priority chain: commit input →
-// overlays (dialog/search) → update review → global keys →
+// overlays (dialog/search) → update review, backup review → global keys →
 // focused-panel delegate.
 func (m *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	if cmd, handled := m.handleCommitInput(msg); handled {
@@ -928,6 +930,9 @@ func (m *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return cmd
 	}
 	if cmd, handled := m.handleReviewKey(msg); handled {
+		return cmd
+	}
+	if cmd, handled := m.handleBackupReviewKey(msg); handled {
 		return cmd
 	}
 	if cmd, handled := m.handleGlobalKey(msg); handled {
@@ -1648,8 +1653,14 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.markedTab.Refresh(m.filelist.marked, m.resolveFileStatus)
 		return m, tea.Batch(m.markedBulkAction("revert", msg.paths), tick)
 
+	case backupsFoundMsg:
+		return m, m.handleBackupsFound(msg)
+
 	case deleteBackupsMsg:
-		return m, m.deleteBackups(msg.dir, msg.backups)
+		return m, m.deleteSelectedBackups()
+
+	case backupsDeletedMsg:
+		return m, m.handleBackupsDeleted(msg)
 
 	case reviewTickMsg:
 		return m, m.handleReviewTick()

@@ -35,7 +35,7 @@ const (
 	DialogCheckoutRoot   // CVSROOT input (lazycvs init)
 	DialogCheckoutModule // module picker after `cvs co -c` returns
 	DialogRecent         // recent repository changes (`H`), Enter jumps to History
-	DialogDeleteBackups  // delete the .lazycvs-backup files below a directory (`X`)
+	DialogDeleteBackups  // the last question before the backup review deletes (`D` there)
 )
 
 type DialogModel struct {
@@ -48,6 +48,10 @@ type DialogModel struct {
 
 	path  string
 	files []string
+	// count is the number of backups the delete-backups question
+	// names, onlyCopies how many of them are not identical to their file.
+	count      int
+	onlyCopies int
 	// commitStatuses maps path → status code (M/C/A/?/…) for the files in
 	// the current commit dialog, so viewCommit can show real status instead
 	// of hard-coding M for everything. Set by OpenCommit alongside files.
@@ -313,12 +317,15 @@ func (m *DialogModel) OpenForceUpdate(paths []string) {
 	m.files = paths
 }
 
-// OpenDeleteBackups asks whether to delete backups, the backup copies
-// found below dir (both as working-copy paths).
-func (m *DialogModel) OpenDeleteBackups(dir string, backups []string) {
+// OpenDeleteBackups asks the last question of the backup review:
+// whether to delete the count selected backups below the directory
+// shown as label, for good. onlyCopies is how many of them are not
+// identical to their file: what they hold exists nowhere else.
+func (m *DialogModel) OpenDeleteBackups(count, onlyCopies int, label string) {
 	m.kind = DialogDeleteBackups
-	m.path = dir
-	m.files = backups
+	m.path = label
+	m.count = count
+	m.onlyCopies = onlyCopies
 }
 
 // OpenInTheWay opens the resolution dialog for paths CVS reported as
@@ -425,12 +432,9 @@ type forceUpdateMsg struct {
 	paths []string
 }
 
-// deleteBackupsMsg is the yes to the delete-backups question: delete
-// backups, the copies the question listed below dir.
-type deleteBackupsMsg struct {
-	dir     string
-	backups []string
-}
+// deleteBackupsMsg is the yes to the backup review's last question.
+// It carries nothing: the review holds the selection.
+type deleteBackupsMsg struct{}
 
 // inTheWayChoice is the action the user picked in the "move away"
 // resolution dialog.
@@ -1021,11 +1025,8 @@ func (m DialogModel) updateForceUpdate(msg tea.KeyMsg) (DialogModel, tea.Cmd) {
 func (m DialogModel) updateDeleteBackups(msg tea.KeyMsg) (DialogModel, tea.Cmd) {
 	switch {
 	case key.Matches(msg, keys.Yes):
-		dir, backups := m.path, m.files
 		m.Close()
-		return m, func() tea.Msg {
-			return deleteBackupsMsg{dir: dir, backups: backups}
-		}
+		return m, func() tea.Msg { return deleteBackupsMsg{} }
 	case key.Matches(msg, keys.No), key.Matches(msg, keys.Escape):
 		m.Close()
 		return m, nil
@@ -1402,27 +1403,18 @@ func (m DialogModel) viewForceUpdate() string {
 	return b.String()
 }
 
-// deleteBackupsFixedLines is what the delete-backups question needs
-// besides its file list: border and padding (4), title and blank (2),
-// headline and blank (2), the "… more" line (1), blank (1), the two
-// lines on what is lost and what stays (2), blank (1), help (1).
-const deleteBackupsFixedLines = 14
-
 func (m DialogModel) viewDeleteBackups() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("Delete Backups") + "\n\n")
-	fmt.Fprintf(&b, "Delete %s %s?\n\n", countLabel(len(m.files), "backup"), belowDir(m.path))
-	inner := dialogBoxWidth(m.width) - 4
-	shown, more := inTheWayListing(m.files, m.height-deleteBackupsFixedLines, inner-2)
-	for _, f := range shown {
-		b.WriteString("  " + f + "\n")
+	fmt.Fprintf(&b, "Delete %s below %s for good?\n\n", countLabel(m.count, "backup"), m.path)
+	warn := lipgloss.NewStyle().Foreground(colorConflict)
+	b.WriteString(warn.Render("They are removed from disk, not moved to a trash.") + "\n")
+	if m.onlyCopies > 0 {
+		b.WriteString(warn.Render(fmt.Sprintf("%d of them not identical to the file: the only copy.", m.onlyCopies)) + "\n")
 	}
-	if more > 0 {
-		fmt.Fprintf(&b, "  … and %d more\n", more)
-	}
-	b.WriteString("\n" + lipgloss.NewStyle().Foreground(colorConflict).Render("Each holds a file as it was before it was replaced.") + "\n")
-	b.WriteString("The files themselves and cvs's .#<file>.<rev> stay.\n\n")
-	b.WriteString(helpStyle.Render("y:delete  n:cancel"))
+	b.WriteString("One that changed since it was listed is skipped;\n")
+	b.WriteString("one listed as differing is deleted as selected.\n\n")
+	b.WriteString(helpStyle.Render("y:delete for good  n:cancel"))
 	return b.String()
 }
 

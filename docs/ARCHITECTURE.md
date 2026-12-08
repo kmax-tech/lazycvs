@@ -371,6 +371,11 @@ chain:
 3. **Update review** (`handleReviewKey` in `tui/updatereview.go`) —
    while a review is open: `u`, `U`, `Esc` answer it, the keys in
    `reviewAllows` pass through, the rest are refused.
+   The **backup review** (`handleBackupReviewKey` in
+   `tui/backupreview.go`, opened by `X`) sits at the same step and
+   works the same way: `space`, `D`, `<`, `>`, `Esc` answer it, the
+   keys in `backupReviewAllows` pass through, the rest are refused.
+   Only one of the two reviews is open at a time.
 4. **Global keys** (`handleGlobalKey`) — `q`, `Tab`, `1`–`4`, `Ctrl-j`,
    `?`, `s`, `u`, `U`, `Esc`, etc.
 5. **Per-tab / per-panel delegate** (`delegateKey`) — file actions

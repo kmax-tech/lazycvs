@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -172,6 +173,44 @@ func TestCleanBackups(t *testing.T) {
 			if _, statErr := os.Lstat(lock); statErr != nil {
 				t.Errorf("cvs=%v dryRun=%v: the symbolic link .#lock.txt.1.2 was removed", cvsCopies, dryRun)
 			}
+		}
+	}
+}
+
+// Flags of clean-backups go before the path. A flag after it would be
+// read as a second path and ignored — for -n, a dry run that deletes
+// (issue 074) — so more than one path is refused.
+func TestParseCleanBackupsArgs(t *testing.T) {
+	for _, c := range []struct {
+		args          []string
+		root          string
+		cvsCopies     bool
+		dryRun        bool
+		wantErrNaming string // "" = no error
+	}{
+		{args: nil, root: "."},
+		{args: []string{"-n"}, root: ".", dryRun: true},
+		{args: []string{"some/dir"}, root: "some/dir"},
+		{args: []string{"-n", "-cvs-copies", "some/dir"}, root: "some/dir", cvsCopies: true, dryRun: true},
+		{args: []string{"-cvs-copies", "some/dir"}, root: "some/dir", cvsCopies: true},
+		{args: []string{"some/dir", "-n"}, wantErrNaming: `["-n"] after "some/dir"`},
+		{args: []string{"some/dir", "-cvs-copies"}, wantErrNaming: `["-cvs-copies"] after "some/dir"`},
+		{args: []string{"-n", "one", "two"}, wantErrNaming: `["two"] after "one"`},
+		{args: []string{"-no-such-flag"}, wantErrNaming: "no-such-flag"},
+	} {
+		root, cvsCopies, dryRun, err := parseCleanBackupsArgs(c.args, io.Discard)
+		if c.wantErrNaming != "" {
+			if err == nil || !strings.Contains(err.Error(), c.wantErrNaming) {
+				t.Errorf("%q: error = %v, want one naming %s", c.args, err, c.wantErrNaming)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%q: %v", c.args, err)
+			continue
+		}
+		if root != c.root || cvsCopies != c.cvsCopies || dryRun != c.dryRun {
+			t.Errorf("%q: root %q, cvsCopies %v, dryRun %v; want %q, %v, %v", c.args, root, cvsCopies, dryRun, c.root, c.cvsCopies, c.dryRun)
 		}
 	}
 }

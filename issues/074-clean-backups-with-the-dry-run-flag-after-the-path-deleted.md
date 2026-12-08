@@ -16,4 +16,4 @@ More than one positional argument is refused with exit status 2: "clean-backups 
 
 ## Checked
 
-By hand with the built binary, on a scratch working copy holding one copy of cvs's: `clean-backups <dir> -n` prints the error and the file is still there; `clean-backups -cvs-copies -n <dir>` lists it. No automated test: the check sits in the function that parses the command line and exits.
+`TestParseCleanBackupsArgs` (`main_test.go`) reads nine command lines through `parseCleanBackupsArgs`, three of them with something after the path; those three were red with the refusal taken out. By hand with the built binary, on a scratch working copy holding one copy of cvs's: `clean-backups <dir> -n` prints the error, exits 2, and the file is still there.

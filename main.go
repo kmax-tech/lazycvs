@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"github.com/kmax-tech/lazycvs/config"
@@ -294,22 +295,12 @@ func runSetupMode(args []string) {
 // disk. Headless — no TUI, just stdout, so it's easy to run from
 // scripts or one-off after a noisy revert session.
 func runCleanBackups(args []string) {
-	fs := flag.NewFlagSet("clean-backups", flag.ExitOnError)
-	dryRun := fs.Bool("n", false, "list candidates but don't delete (dry-run)")
-	cvsCopies := fs.Bool("cvs-copies", false, "also remove cvs's own copies of overwritten files (.#<file>.<rev>)")
-	_ = fs.Parse(args)
-
-	root := "."
-	pos := fs.Args()
-	// Flag parsing stops at the first path: in "clean-backups dir -n"
-	// the -n would be read as a second path and ignored — a dry run
-	// that deletes. Refuse it.
-	if len(pos) > 1 {
-		fmt.Fprintf(os.Stderr, "Error: clean-backups takes one path, and flags go before it (got %q after %q).\n", pos[1:], pos[0])
+	root, cvsCopies, dryRun, err := parseCleanBackupsArgs(args, os.Stderr)
+	if err != nil {
+		if !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		}
 		os.Exit(2)
-	}
-	if len(pos) == 1 {
-		root = pos[0]
 	}
 	abs, err := resolvePath(root)
 	if err != nil {
@@ -317,16 +308,42 @@ func runCleanBackups(args []string) {
 		os.Exit(1)
 	}
 
-	count, walkErr := cleanBackups(abs, *cvsCopies, *dryRun, os.Stdout, os.Stderr)
+	count, walkErr := cleanBackups(abs, cvsCopies, dryRun, os.Stdout, os.Stderr)
 	if walkErr != nil {
 		fmt.Fprintf(os.Stderr, "Error: walk failed: %v\n", walkErr)
 		os.Exit(1)
 	}
-	if *dryRun {
+	if dryRun {
 		fmt.Printf("\n%d candidate(s) under %s\n", count, abs)
 	} else {
 		fmt.Printf("\n%d backup(s) removed under %s\n", count, abs)
 	}
+}
+
+// parseCleanBackupsArgs reads the command line of clean-backups:
+// the flags -n (dry run) and -cvs-copies, then at most one path
+// (default "."). usage receives the flag package's messages.
+//
+// More than one path is an error: flag parsing stops at the first
+// path, so in "clean-backups dir -n" the -n would be a second path and
+// ignored — a dry run that deletes (issue 074).
+func parseCleanBackupsArgs(args []string, usage io.Writer) (root string, cvsCopies, dryRun bool, err error) {
+	fs := flag.NewFlagSet("clean-backups", flag.ContinueOnError)
+	fs.SetOutput(usage)
+	fs.BoolVar(&dryRun, "n", false, "list candidates but don't delete (dry-run)")
+	fs.BoolVar(&cvsCopies, "cvs-copies", false, "also remove cvs's own copies of overwritten files (.#<file>.<rev>)")
+	if err := fs.Parse(args); err != nil {
+		return "", false, false, err
+	}
+	pos := fs.Args()
+	if len(pos) > 1 {
+		return "", false, false, fmt.Errorf("clean-backups takes one path, and flags go before it (got %q after %q)", pos[1:], pos[0])
+	}
+	root = "."
+	if len(pos) == 1 {
+		root = pos[0]
+	}
+	return root, cvsCopies, dryRun, nil
 }
 
 // cleanBackups removes the backup copies below root (see isBackupCopy

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -451,6 +452,37 @@ func (m App) filesTitleWord() string {
 	return "Files"
 }
 
+// filesTitle is the file pane's title: what it lists (filesTitleWord)
+// and where. shortPath is the place as the pane names it day to day,
+// the working copy's name plus the directory inside it.
+//
+// An update review names the place in full instead — the directory on
+// disk that was or will be updated, the home directory written "~":
+// "bibliographies" alone does not say which checkout an update changed.
+func (m App) filesTitle(shortPath string) string {
+	where := shortPath
+	if m.review.listsFiles() || m.review.phase == reviewResult {
+		where = tildePath(filepath.Join(m.exec.WorkDir, m.filelist.dir))
+	}
+	return m.filesTitleWord() + " — " + where
+}
+
+// tildePath writes an absolute path with the user's home directory as
+// "~"; a path outside it, or an unknown home, comes back unchanged.
+func tildePath(abs string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return abs
+	}
+	if abs == home {
+		return "~"
+	}
+	if rest, inHome := strings.CutPrefix(abs, home+string(filepath.Separator)); inHome {
+		return "~" + string(filepath.Separator) + rest
+	}
+	return abs
+}
+
 func (m App) renderMainContent() string {
 	leftW, rightW, contentH, _ := m.layout()
 
@@ -541,11 +573,11 @@ func (m App) renderMainContent() string {
 				rightTitle = "Diff"
 			}
 		} else {
-			rightTitle = m.filesTitleWord() + " — " + fullDirPath(m.filelist.dir)
+			rightTitle = m.filesTitle(fullDirPath(m.filelist.dir))
 			rightInfo = fileListInfo(m.filelist)
 		}
 	case TabFavorites:
-		rightTitle = m.filesTitleWord() + " — " + fullDirPath(m.filelist.dir)
+		rightTitle = m.filesTitle(fullDirPath(m.filelist.dir))
 		rightInfo = fileListInfo(m.filelist)
 	case TabMarked:
 		rightTitle = "Commit"

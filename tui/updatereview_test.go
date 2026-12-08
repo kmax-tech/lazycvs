@@ -216,6 +216,25 @@ func TestReviewHoldsTheFilePane(t *testing.T) {
 	if app.filesTitleWord() != "Done, this was updated" {
 		t.Errorf("result title = %q, want it to say the update is done", app.filesTitleWord())
 	}
+	// The title of a review names the directory on disk in full, with
+	// the home directory as "~"; outside a review the short name stays.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	before := app.exec.WorkDir
+	app.exec.WorkDir = filepath.Join(home, "cvsrepo", "lecturenotes", "bibliographies")
+	if got, want := app.filesTitle("bibliographies"), "Done, this was updated — ~/cvsrepo/lecturenotes/bibliographies"; got != want {
+		t.Errorf("result title = %q, want %q", got, want)
+	}
+	app.exec.WorkDir = "/srv/checkouts/bibliographies"
+	if got, want := app.filesTitle("bibliographies"), "Done, this was updated — /srv/checkouts/bibliographies"; got != want {
+		t.Errorf("result title outside the home directory = %q, want %q", got, want)
+	}
+	withoutReview := *app
+	withoutReview.review = updateReview{}
+	if got, want := withoutReview.filesTitle("bibliographies"), "Files — bibliographies"; got != want {
+		t.Errorf("title outside a review = %q, want %q", got, want)
+	}
+	app.exec.WorkDir = before
 	// In the result a fetched file carries ✓, not U: U means "newer on
 	// the server, not fetched yet" everywhere else.
 	if got := listedPaths(app); got != "sub/direct.txt:✓" {

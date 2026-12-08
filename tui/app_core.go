@@ -393,7 +393,7 @@ func (m *App) refreshStatusForTargets(paths []string) tea.Cmd {
 	var files []string
 	var cmds []tea.Cmd
 	for _, p := range paths {
-		if info, err := os.Stat(filepath.Join(m.exec.WorkDir, p)); err == nil && info.IsDir() {
+		if m.isDirectory(p) {
 			m.statusEpoch++
 			cmds = append(cmds, backgroundDirScan(m.exec, m.statusEpoch, m.rootGen, p))
 			continue
@@ -886,10 +886,7 @@ func (m *App) refreshStatusUser() tea.Cmd {
 //	  diff refreshes for the new selection on the next event tick.
 func (m *App) revealPath(target string) tea.Cmd {
 	m.activeTab = TabTree
-	isDir := false
-	if info, err := os.Stat(filepath.Join(m.exec.WorkDir, target)); err == nil {
-		isDir = info.IsDir()
-	}
+	isDir := m.isDirectory(target)
 	if m.filesLayout == LayoutDiff {
 		m.tree.ExpandToPath(target)
 		// ExpandToPath loads a directory's children synchronously, so

@@ -30,6 +30,17 @@ func isCVSDir(absDir string) bool {
 	return err == nil && info.IsDir()
 }
 
+// isDirOnDisk reports whether path, relative to workDir, is a
+// directory on disk — the one answer to "file or directory?" for the
+// actions that branch on it (update preview, recursive scan, directory
+// revert). A directory that exists only on the server is not on disk
+// and is treated as a file by all of them alike.
+// Side effects: reads the filesystem.
+func isDirOnDisk(workDir, path string) bool {
+	info, err := os.Stat(filepath.Join(workDir, path))
+	return err == nil && info.IsDir()
+}
+
 // resolveFileStatus returns the CVS status code for path, and is the
 // one way to ask for it: statusMap alone lacks the files cvs has not
 // been told about yet (see below), so a caller reading the map

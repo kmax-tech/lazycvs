@@ -393,7 +393,7 @@ func (m *App) relToWorkDir(abs string) string {
 // returned revertOutcome.
 func revertOne(exec *cvs.CVSExecutor, workDir, path, status string) (revertOutcome, error) {
 	abs := filepath.Join(workDir, path)
-	if info, err := os.Stat(abs); err == nil && info.IsDir() {
+	if isDirOnDisk(workDir, path) {
 		return revertDir(exec, workDir, path)
 	}
 	return revertOutcome{}, revertFile(exec, abs, path, status)
@@ -908,7 +908,7 @@ func (m *App) doUpdateSelected() tea.Cmd {
 		m.statusEpoch++
 		return backgroundDirScan(m.exec, m.statusEpoch, m.rootGen, "")
 	}
-	if info, err := os.Stat(filepath.Join(m.exec.WorkDir, target)); err == nil && info.IsDir() {
+	if m.isDirectory(target) {
 		return m.previewUpdate(target)
 	}
 	m.setProgress(fmt.Sprintf("⟳ Updating %s…", target))

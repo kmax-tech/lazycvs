@@ -433,8 +433,7 @@ func (m *App) beginForcedRun(paths []string) tea.Cmd {
 // isDirectory reports whether the path, relative to the working copy,
 // is a directory on disk. Side effects: reads the filesystem.
 func (m *App) isDirectory(path string) bool {
-	info, err := os.Stat(filepath.Join(m.exec.WorkDir, path))
-	return err == nil && info.IsDir()
+	return isDirOnDisk(m.exec.WorkDir, path)
 }
 
 // reviewTick schedules the next reviewTickMsg.

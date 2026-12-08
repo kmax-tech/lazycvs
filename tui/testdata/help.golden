@@ -28,12 +28,13 @@ Navigation
               back left
   ~           collapse all, jump to root (tree)
   g / G       top / bottom
-  PgUp/PgDn   scroll page (also C-u/C-d, C-b/C-f)
+  PgUp/PgDn   page up / down in the lists; also C-u/
+              C-d, C-b/C-f
   f/b/d/u     scrolling panes (help, notice,
               console, history content, diff with
               focus), where no action claims the
-              key: f or space page down, b page up,
-              d / u half page
+              key: f or space page down, b page up;
+              d / u and C-d / C-u a half page
   enter       select + jump to right pane (yazi-
               style)
   C-h / C-←   focus left pane

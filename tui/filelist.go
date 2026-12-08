@@ -522,7 +522,12 @@ func (m FileListModel) View() string {
 
 	if len(rows) <= 1 { // only main dir header, no files
 		var lines []string
-		lines = append(lines, mutedStyle.Render("  No files"))
+		empty := "  No files"
+		if chip := m.filter.chip(); chip != "" {
+			// Without this the pane reads like an empty directory.
+			empty = "  No files match " + chip + " — F changes the filter"
+		}
+		lines = append(lines, mutedStyle.Render(empty))
 		for len(lines) < m.height {
 			lines = append(lines, "")
 		}

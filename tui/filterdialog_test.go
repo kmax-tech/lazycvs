@@ -156,3 +156,20 @@ func TestFilterDialogClick(t *testing.T) {
 		t.Errorf("click outside: filter %q, dialog open %v; want C and the dialog still open", app.filelist.filter, app.dialog.Active())
 	}
 }
+
+// A filter that matches nothing must say so: "No files" alone reads as
+// an empty directory.
+func TestEmptyListNamesTheFilter(t *testing.T) {
+	app := filterTestApp(t)
+	app.filelist.viewMode = FileViewFlat
+	app.updateFileListForDir(".")
+	app.filelist.SetStatusFilter("C")
+	if view := ansi.Strip(app.filelist.View()); !strings.Contains(view, "No files match filter:C") || !strings.Contains(view, "F") {
+		t.Errorf("empty list under a filter reads:\n%s", strings.TrimSpace(view))
+	}
+	app.filelist.SetStatusFilter(filterAll)
+	app.filelist.SetFiles(".", nil, nil)
+	if view := ansi.Strip(app.filelist.View()); !strings.Contains(view, "No files") || strings.Contains(view, "filter") {
+		t.Errorf("empty directory without a filter reads:\n%s", strings.TrimSpace(view))
+	}
+}

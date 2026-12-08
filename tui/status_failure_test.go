@@ -59,7 +59,7 @@ func TestFailedStatusScanKeepsTheStatus(t *testing.T) {
 		"marked files":   markedStatusMsg{paths: []string{"sub/direct.txt"}, err: failed},
 	} {
 		app, _ := reviewTestApp(t)
-		app.closeReview()
+		app.closeUpdateReview()
 		app.dirEpoch = map[string]uint64{}
 		app.statusMap = map[string]string{"sub/direct.txt": "M", "top.txt": "U"}
 		model, _ := app.Update(msg)
@@ -464,11 +464,11 @@ func TestForceUpdateAgainstAServerThatGivesUp(t *testing.T) {
 				}
 				return
 			}
-			if after.review.err == nil || !strings.Contains(after.review.err.Error(), c.wantErr) {
-				t.Errorf("review error = %v, want it to contain %q", after.review.err, c.wantErr)
+			if after.updateReview.err == nil || !strings.Contains(after.updateReview.err.Error(), c.wantErr) {
+				t.Errorf("review error = %v, want it to contain %q", after.updateReview.err, c.wantErr)
 			}
-			if _, listed := after.review.entries[c.wantFetched]; !listed || len(after.review.entries) != 1 {
-				t.Errorf("review lists %v, want %s alone", after.review.entries, c.wantFetched)
+			if _, listed := after.updateReview.entries[c.wantFetched]; !listed || len(after.updateReview.entries) != 1 {
+				t.Errorf("review lists %v, want %s alone", after.updateReview.entries, c.wantFetched)
 			}
 		})
 	}

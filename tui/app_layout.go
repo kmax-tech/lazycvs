@@ -441,12 +441,12 @@ func renderPanel(title, content string, width, height int, active bool, info str
 // during an update review the files of the update, and after it the
 // files it changed.
 func (m App) filesTitleWord() string {
-	if m.review.phase == reviewResult {
+	if m.updateReview.phase == reviewResult {
 		// Not the question any more: what the update did. The list
 		// looks the same as the preview, so the title has to say it.
 		return "Done, this was updated"
 	}
-	if m.review.listsFiles() {
+	if m.updateReview.listsFiles() {
 		return "Update"
 	}
 	switch {
@@ -473,7 +473,7 @@ func (m App) filesTitleWord() string {
 // "bibliographies" alone does not say which checkout an update changed.
 func (m App) filesTitle(shortPath string) string {
 	where := shortPath
-	if m.review.listsFiles() || m.review.phase == reviewResult || m.backups.listsFiles() {
+	if m.updateReview.listsFiles() || m.updateReview.phase == reviewResult || m.backups.listsFiles() {
 		where = tildePath(filepath.Join(m.exec.WorkDir, m.filelist.dir))
 	}
 	return m.filesTitleWord() + " — " + where
@@ -695,10 +695,10 @@ func (m App) renderKeybar() string {
 	}
 
 	actions := m.actionRow(ctx)
-	if m.review.active() {
+	if m.updateReview.active() {
 		// A review replaces the action row: the keys that count now
 		// are its own, and the row says what they decide.
-		actions = truncateRow(keyStyle.Render(m.review.barText(m.targetLabel(m.review.target), time.Now())), m.width)
+		actions = truncateRow(keyStyle.Render(m.updateReview.barText(m.targetLabel(m.updateReview.target), time.Now())), m.width)
 	}
 	if m.backups.active() {
 		actions = truncateRow(keyStyle.Render(m.backups.barText(m.targetLabel(m.backups.dir))), m.width)

@@ -18,7 +18,7 @@ import (
 // dialog. While it is open the file pane lists exactly the files the
 // update touches (listing), the key bar asks the question or states
 // the result (barText), and only keys that look at things pass through
-// (reviewAllows).
+// (updateReviewAllows).
 //
 // updateReview is the one place that knows a review is going on. It
 // answers "what does this update do, or what did it do"; App.statusMap
@@ -299,7 +299,7 @@ func previewUpdateCmd(exec *cvs.CVSExecutor, gen uint64, target string) tea.Cmd 
 // Side effects: starts a review in phase reviewAsking, switches to the
 // Files tab.
 func (m *App) previewUpdate(target string) tea.Cmd {
-	m.review = updateReview{phase: reviewAsking, target: target}
+	m.updateReview = updateReview{phase: reviewAsking, target: target}
 	m.activeTab = TabTree
 	return previewUpdateCmd(m.exec, m.rootGen, target)
 }
@@ -309,55 +309,55 @@ func (m *App) previewUpdate(target string) tea.Cmd {
 // preview. A dry run nobody waits for any more (the review was
 // cancelled, or belongs to another working copy) is dropped.
 func (m *App) handleUpdatePreview(msg updatePreviewMsg) tea.Cmd {
-	if m.staleRoot(msg.gen) || m.review.phase != reviewAsking || m.review.target != msg.target {
+	if m.staleRoot(msg.gen) || m.updateReview.phase != reviewAsking || m.updateReview.target != msg.target {
 		return nil
 	}
 	label := m.targetLabel(msg.target)
 	if msg.err != nil {
-		m.review = updateReview{}
+		m.updateReview = updateReview{}
 		return m.setResult(actionFailure("Update check", label, msg.err), false)
 	}
 	entries := previewEntries(msg.result)
 	if len(entries) == 0 {
-		m.review = updateReview{}
+		m.updateReview = updateReview{}
 		return m.setResult("✓ "+label+" is up to date: nothing newer on the server, no local changes", true)
 	}
 	m.applyDryRun(msg.target, msg.result)
-	m.showReview(updateReview{phase: reviewPreview, target: msg.target, entries: entries})
+	m.showUpdateReview(updateReview{phase: reviewPreview, target: msg.target, entries: entries})
 	return nil
 }
 
-// showReview puts a review with files to list on screen: the file pane
+// showUpdateReview puts a review with files to list on screen: the file pane
 // switches to the review's listing in the flat view and takes the
 // focus. The view mode from before is kept in the review — once, so a
 // preview that turns into a result still returns to what the user had.
-// Side effects: replaces m.review, changes the file pane's view mode,
+// Side effects: replaces m.updateReview, changes the file pane's view mode,
 // tab and focus, rebuilds the file list.
-func (m *App) showReview(next updateReview) {
-	if m.review.listsFiles() {
-		next.viewBefore = m.review.viewBefore
+func (m *App) showUpdateReview(next updateReview) {
+	if m.updateReview.listsFiles() {
+		next.viewBefore = m.updateReview.viewBefore
 	} else {
 		next.viewBefore = m.filelist.viewMode
 		m.filelist.viewMode = FileViewFlat
 	}
-	m.review = next
+	m.updateReview = next
 	m.activeTab = TabTree
 	m.focus = PanelRight
 	m.updateFileList()
 }
 
-// closeReview ends the review and gives the file pane back: the view
+// closeUpdateReview ends the review and gives the file pane back: the view
 // mode from before, and the directory under the tree cursor.
-func (m *App) closeReview() {
-	m.dropReview()
+func (m *App) closeUpdateReview() {
+	m.dropUpdateReview()
 	m.updateFileList()
 }
 
-// setReviewFileList fills the file pane from the review instead of
+// setUpdateFileList fills the file pane from the review instead of
 // from a directory. Side effects: reads file sizes from disk.
-func (m *App) setReviewFileList() {
-	m.sticky = cvs.ReadSticky(filepath.Join(m.exec.WorkDir, m.review.target))
-	dir, files, subDirs := m.review.listing(func(path string) (int64, bool) {
+func (m *App) setUpdateFileList() {
+	m.sticky = cvs.ReadSticky(filepath.Join(m.exec.WorkDir, m.updateReview.target))
+	dir, files, subDirs := m.updateReview.listing(func(path string) (int64, bool) {
 		info, err := os.Stat(filepath.Join(m.exec.WorkDir, path))
 		if err != nil {
 			return 0, false
@@ -402,15 +402,15 @@ func (m *App) beginForcedRun(paths []string) tea.Cmd {
 	}
 	target := paths[0]
 	switch {
-	case m.review.phase == reviewPreview && target == m.review.target:
+	case m.updateReview.phase == reviewPreview && target == m.updateReview.target:
 		// A failure to register is in the console; the force update
 		// still runs and reports what it could do.
 		_ = m.registerLostSubdirs()
-		m.review.phase = reviewRunning
-		m.review.forced = true
-		m.review.started = time.Now()
-	case !m.review.active() && m.isDirectory(target):
-		m.showReview(updateReview{phase: reviewRunning, target: target, forced: true, started: time.Now()})
+		m.updateReview.phase = reviewRunning
+		m.updateReview.forced = true
+		m.updateReview.started = time.Now()
+	case !m.updateReview.active() && m.isDirectory(target):
+		m.showUpdateReview(updateReview{phase: reviewRunning, target: target, forced: true, started: time.Now()})
 	default:
 		return nil
 	}
@@ -433,21 +433,21 @@ func reviewTick() tea.Cmd {
 // shows the commands finished so far, and being redrawn advances the
 // elapsed time in the bar. The ticks stop with the run.
 func (m *App) handleReviewTick() tea.Cmd {
-	if m.review.phase != reviewRunning {
+	if m.updateReview.phase != reviewRunning {
 		return nil
 	}
 	m.console.refreshContent()
 	return reviewTick()
 }
 
-// dropReview forgets the review without rebuilding the file pane — for
+// dropUpdateReview forgets the review without rebuilding the file pane — for
 // a change of working copy, which builds a new pane itself. The view
 // mode from before the review is put back.
-func (m *App) dropReview() {
-	if m.review.listsFiles() {
-		m.filelist.viewMode = m.review.viewBefore
+func (m *App) dropUpdateReview() {
+	if m.updateReview.listsFiles() {
+		m.filelist.viewMode = m.updateReview.viewBefore
 	}
-	m.review = updateReview{}
+	m.updateReview = updateReview{}
 }
 
 // registerLostSubdirs repairs, before an update runs, every directory
@@ -457,7 +457,7 @@ func (m *App) dropReview() {
 // Side effects: writes CVS/Entries of the parent directories.
 func (m *App) registerLostSubdirs() error {
 	var dirs []string
-	for path, code := range m.review.entries {
+	for path, code := range m.updateReview.entries {
 		if code == "+" && lostSubdir(m.exec.WorkDir, path) {
 			dirs = append(dirs, path)
 		}
@@ -478,11 +478,11 @@ func (m *App) registerLostSubdirs() error {
 // runReviewedUpdate is `u` in the preview: the update of the target.
 func (m *App) runReviewedUpdate() tea.Cmd {
 	if err := m.registerLostSubdirs(); err != nil {
-		return m.setResult(actionFailure("Update", m.targetLabel(m.review.target), err), false)
+		return m.setResult(actionFailure("Update", m.targetLabel(m.updateReview.target), err), false)
 	}
-	m.review.phase = reviewRunning
-	m.review.started = time.Now()
-	return tea.Batch(updatePathsCmd(m.exec, []string{m.review.target}), reviewTick())
+	m.updateReview.phase = reviewRunning
+	m.updateReview.started = time.Now()
+	return tea.Batch(updatePathsCmd(m.exec, []string{m.updateReview.target}), reviewTick())
 }
 
 // finishReviewedUpdate takes the outcome of an update that ran from a
@@ -492,9 +492,9 @@ func (m *App) runReviewedUpdate() tea.Cmd {
 // fail ends the review with a banner instead of an empty list.
 func (m *App) finishReviewedUpdate(msg updateDoneMsg) tea.Cmd {
 	entries := updateEntries(msg.result)
-	if m.review.phase == reviewResult {
+	if m.updateReview.phase == reviewResult {
 		// The re-run: keep what the first run did.
-		for p, code := range m.review.entries {
+		for p, code := range m.updateReview.entries {
 			if _, again := entries[p]; !again && code != "!" {
 				entries[p] = code
 			}
@@ -503,15 +503,15 @@ func (m *App) finishReviewedUpdate(msg updateDoneMsg) tea.Cmd {
 	for _, p := range msg.inTheWay {
 		entries[p] = "!"
 	}
-	label := m.targetLabel(m.review.target)
+	label := m.targetLabel(m.updateReview.target)
 	if len(entries) == 0 {
-		m.closeReview()
+		m.closeUpdateReview()
 		if msg.err != nil {
 			return m.setResult(actionFailure("Update", label, msg.err), false)
 		}
 		return m.setResult("✓ Updated "+label+": nothing changed", true)
 	}
-	m.showReview(updateReview{phase: reviewResult, target: m.review.target, entries: entries, err: msg.err})
+	m.showUpdateReview(updateReview{phase: reviewResult, target: m.updateReview.target, entries: entries, err: msg.err})
 	m.clearProgress()
 	return nil
 }
@@ -525,13 +525,13 @@ func (m *App) finishForceUpdate(target string, o revertOutcome, err error) tea.C
 	entries := forceEntries(o)
 	label := m.targetLabel(target)
 	if len(entries) == 0 {
-		m.closeReview()
+		m.closeUpdateReview()
 		if err != nil {
 			return m.setResult(actionFailure("Force update", label, err), false)
 		}
 		return m.setResult("✓ "+label+" already matched the server: nothing replaced", true)
 	}
-	m.showReview(updateReview{
+	m.showUpdateReview(updateReview{
 		phase: reviewResult, target: target, entries: entries, err: err,
 		forced: true, backups: len(o.conflictsReplaced),
 	})
@@ -539,7 +539,7 @@ func (m *App) finishForceUpdate(target string, o revertOutcome, err error) tea.C
 	return nil
 }
 
-// reviewAllows lists the keys that stay free during a review: moving
+// updateReviewAllows lists the keys that stay free during a review: moving
 // around and looking at things. Everything else that is not an answer
 // to the review is refused — lazycvs itself must not change the
 // working copy under an open question.
@@ -549,7 +549,7 @@ func (m *App) finishForceUpdate(target string, o revertOutcome, err error) tea.C
 // because reading a file is part of deciding (Max, 2026-12-07). An
 // editor can save, so the preview is a snapshot; the result after `u`
 // shows what really happened.
-var reviewAllows = []*key.Binding{
+var updateReviewAllows = []*key.Binding{
 	&keys.Up, &keys.Down, &keys.Left, &keys.Right, &keys.Top, &keys.Bottom,
 	&keys.PageUp, &keys.PageDown, &keys.Enter,
 	&keys.Tab, &keys.BackTab, &keys.FocusL, &keys.FocusR, &keys.FocusC, &keys.FocusUp,
@@ -559,60 +559,60 @@ var reviewAllows = []*key.Binding{
 	&keys.Edit, &keys.EditDiff, &keys.Open, &keys.AltOpen, &keys.Reveal, &keys.CopyPath,
 }
 
-// handleReviewKey is the review's place in the key chain, after dialog
+// handleUpdateReviewKey is the review's place in the key chain, after dialog
 // and search, before the general keys. It answers the review's own
-// keys (u, U, esc), lets reviewAllows through and refuses the rest.
+// keys (u, U, esc), lets updateReviewAllows through and refuses the rest.
 // Esc with a diff open is left to the general handler, which closes
 // the diff; the next Esc reaches the review.
-func (m *App) handleReviewKey(msg tea.KeyMsg) (tea.Cmd, bool) {
-	if !m.review.active() {
+func (m *App) handleUpdateReviewKey(msg tea.KeyMsg) (tea.Cmd, bool) {
+	if !m.updateReview.active() {
 		return nil, false
 	}
-	label := m.targetLabel(m.review.target)
+	label := m.targetLabel(m.updateReview.target)
 	switch {
 	case key.Matches(msg, keys.Escape):
 		if m.filesLayout == LayoutDiff {
 			return nil, false
 		}
-		switch m.review.phase {
+		switch m.updateReview.phase {
 		case reviewRunning:
 			return m.setResult("The update of "+label+" is running — it cannot be cancelled here", false), true
 		case reviewResult:
-			m.closeReview()
+			m.closeUpdateReview()
 			return nil, true
 		}
 		// Nothing on disk changed. The counts the dry run put into
 		// statusMap stay: files newer on the server are still newer.
-		m.closeReview()
+		m.closeUpdateReview()
 		return m.setResult("Update of "+label+" cancelled: nothing changed", true), true
 	case key.Matches(msg, keys.Update):
-		if m.review.phase != reviewPreview {
-			return m.reviewRefusal(), true
+		if m.updateReview.phase != reviewPreview {
+			return m.updateReviewRefusal(), true
 		}
 		return m.runReviewedUpdate(), true
 	case key.Matches(msg, keys.ForceUpdate):
-		if m.review.phase != reviewPreview {
-			return m.reviewRefusal(), true
+		if m.updateReview.phase != reviewPreview {
+			return m.updateReviewRefusal(), true
 		}
-		if !m.review.hasLocalChanges() {
+		if !m.updateReview.hasLocalChanges() {
 			// Information, not a failure: shown in the neutral style.
 			return m.setResult("Nothing to overwrite in "+label+": no file there is changed locally — press u to update", true), true
 		}
-		m.dialog.OpenForceUpdate([]string{m.review.target})
+		m.dialog.OpenForceUpdate([]string{m.updateReview.target})
 		return nil, true
 	}
-	for _, allowed := range reviewAllows {
+	for _, allowed := range updateReviewAllows {
 		if key.Matches(msg, *allowed) {
 			return nil, false
 		}
 	}
-	return m.reviewRefusal(), true
+	return m.updateReviewRefusal(), true
 }
 
-// reviewRefusal is the banner for a key the review does not let
+// updateReviewRefusal is the banner for a key the review does not let
 // through; it names the keys that end the current phase.
-func (m *App) reviewRefusal() tea.Cmd {
-	switch m.review.phase {
+func (m *App) updateReviewRefusal() tea.Cmd {
+	switch m.updateReview.phase {
 	case reviewPreview:
 		return m.setResult("Answer the update first: u update, U server wins, esc cancel", false)
 	case reviewResult:

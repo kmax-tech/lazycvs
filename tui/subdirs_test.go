@@ -109,7 +109,7 @@ func TestUpdateFromPreviewRegistersLostSubdirs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	app.review.entries = map[string]string{"top.txt": "U", "sub": "+"}
+	app.updateReview.entries = map[string]string{"top.txt": "U", "sub": "+"}
 	if cmd := app.handleKey(runeKey("u")); cmd == nil {
 		t.Fatal("u returned no command")
 	}

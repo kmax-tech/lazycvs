@@ -239,8 +239,8 @@ func (m *App) updateFileList() {
 func (m *App) updateFileListForDir(dir string) {
 	// An update review holds the file pane: it lists the files of the
 	// update, on the review's target, whatever directory was asked for.
-	if m.review.listsFiles() {
-		m.setReviewFileList()
+	if m.updateReview.listsFiles() {
+		m.setUpdateFileList()
 		return
 	}
 	// So does a backup review: it lists the backups it found.

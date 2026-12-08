@@ -446,8 +446,8 @@ type App struct {
 	history   HistoryModel
 	search    SearchModel
 	dialog    DialogModel
-	// review is the update review in progress, if any (updatereview.go).
-	review updateReview
+	// updateReview is the update review in progress, if any (updatereview.go).
+	updateReview updateReview
 	// backups is the backup review in progress, if any (backupreview.go).
 	backups backupReview
 
@@ -929,7 +929,7 @@ func (m *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	if cmd, handled := m.handleKeyPriority(msg); handled {
 		return cmd
 	}
-	if cmd, handled := m.handleReviewKey(msg); handled {
+	if cmd, handled := m.handleUpdateReviewKey(msg); handled {
 		return cmd
 	}
 	if cmd, handled := m.handleBackupReviewKey(msg); handled {
@@ -1297,7 +1297,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// the outcome says a directory was reverted, and whenever a
 		// review is waiting for this run — a failure before cvs ran
 		// carries no outcome, and the review must not wait for ever.
-		forced := msg.reverted.directory || m.review.awaits(msg.paths)
+		forced := msg.reverted.directory || m.updateReview.awaits(msg.paths)
 		if msg.err != nil {
 			var notifyCmd tea.Cmd
 			if forced {
@@ -1488,7 +1488,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, doRemove(m.exec, msg.paths, msg.statuses)
 
 	case updateDoneMsg:
-		reviewed := m.review.awaits(msg.paths) || m.review.takesRerun(msg.paths)
+		reviewed := m.updateReview.awaits(msg.paths) || m.updateReview.takesRerun(msg.paths)
 		var notifyCmd tea.Cmd
 		switch {
 		case reviewed && len(msg.inTheWay) > 0:

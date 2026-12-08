@@ -201,7 +201,7 @@ func TestBackupReviewDeletesOnlyAfterDAndYes(t *testing.T) {
 	stillAllThere("a second X")
 
 	pressKey(app, "u") // an update must not run under an open list
-	if app.backups.phase != backupsListed || app.review.active() {
+	if app.backups.phase != backupsListed || app.updateReview.active() {
 		t.Fatal("u was not refused during the backup review")
 	}
 

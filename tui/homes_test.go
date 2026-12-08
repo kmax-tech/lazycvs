@@ -17,7 +17,7 @@ import (
 // directory scan they kept the old numbers (audit 2026-12-07, H5).
 func TestStatusChangeReachesFavorites(t *testing.T) {
 	app, _ := reviewTestApp(t)
-	app.closeReview()
+	app.closeUpdateReview()
 	app.favorites = FavoritesModel{favorites: []FavoriteEntry{{Config: config.FavoriteDir{Name: "sub", Path: "sub"}}}}
 	app.statusMap = map[string]string{}
 	app.applyStatuses(nil, []cvs.FileStatus{{Path: "sub/direct.txt", Status: "Locally Modified"}})
@@ -48,7 +48,7 @@ func TestTrackedFileIsNeverIgnored(t *testing.T) {
 // file there that no key acted on (audit 2026-12-07, H4).
 func TestNoFileSelectedOnTheFavoritesList(t *testing.T) {
 	app, _ := reviewTestApp(t)
-	app.closeReview()
+	app.closeUpdateReview()
 	app.activeTab = TabFavorites
 	app.updateFileListForDir(".")
 	for c := 0; c < 10 && app.filelist.SelectedFile() == nil; c++ {
@@ -214,23 +214,23 @@ func TestRunningReviewShowsProgress(t *testing.T) {
 	}
 
 	app, _ := reviewTestApp(t)
-	app.closeReview()
+	app.closeUpdateReview()
 	if _, cmd := app.Update(reviewTickMsg{}); cmd != nil {
 		t.Error("a tick without a running review schedules another tick")
 	}
 	model, _ := app.Update(forceUpdateMsg{paths: []string{"sub"}})
 	running := model.(App)
-	if running.review.phase != reviewRunning || !running.review.forced || running.review.target != "sub" || running.review.started.IsZero() {
-		t.Fatalf("U on a directory, confirmed: review %+v, want it running, forced, on sub, with a start time", running.review)
+	if running.updateReview.phase != reviewRunning || !running.updateReview.forced || running.updateReview.target != "sub" || running.updateReview.started.IsZero() {
+		t.Fatalf("U on a directory, confirmed: review %+v, want it running, forced, on sub, with a start time", running.updateReview)
 	}
 	if _, cmd := running.Update(reviewTickMsg{}); cmd == nil {
 		t.Error("a tick during a running review does not schedule the next one")
 	}
 	// A force update of files only is not a review.
 	app2, _ := reviewTestApp(t)
-	app2.closeReview()
+	app2.closeUpdateReview()
 	model, _ = app2.Update(forceUpdateMsg{paths: []string{"top.txt"}})
-	if model.(App).review.active() {
+	if model.(App).updateReview.active() {
 		t.Error("a force update of a single file opened a review")
 	}
 }

@@ -174,7 +174,7 @@ func reviewTestApp(t *testing.T) (app *App, argsFile string) {
 	app.activeTab = TabTree
 	app.filelist.viewMode = FileViewTree
 	app.updateFileListForDir(".")
-	app.showReview(updateReview{phase: reviewPreview, target: ".", entries: map[string]string{
+	app.showUpdateReview(updateReview{phase: reviewPreview, target: ".", entries: map[string]string{
 		"top.txt": "U", "sub/direct.txt": "M", "sub/new.txt": "U",
 	}})
 	return app, argsFile
@@ -212,7 +212,7 @@ func TestReviewHoldsTheFilePane(t *testing.T) {
 
 	// The result of the update: the fetched files are clean on disk and
 	// in statusMap, and still listed.
-	app.showReview(updateReview{phase: reviewResult, target: ".", entries: map[string]string{"sub/direct.txt": "U"}})
+	app.showUpdateReview(updateReview{phase: reviewResult, target: ".", entries: map[string]string{"sub/direct.txt": "U"}})
 	if app.filesTitleWord() != "Done, this was updated" {
 		t.Errorf("result title = %q, want it to say the update is done", app.filesTitleWord())
 	}
@@ -230,7 +230,7 @@ func TestReviewHoldsTheFilePane(t *testing.T) {
 		t.Errorf("result title outside the home directory = %q, want %q", got, want)
 	}
 	withoutReview := *app
-	withoutReview.review = updateReview{}
+	withoutReview.updateReview = updateReview{}
 	if got, want := withoutReview.filesTitle("bibliographies"), "Files — bibliographies"; got != want {
 		t.Errorf("title outside a review = %q, want %q", got, want)
 	}
@@ -242,9 +242,9 @@ func TestReviewHoldsTheFilePane(t *testing.T) {
 	}
 
 	app.filelist.changedOnly = false
-	app.closeReview()
-	if app.review.active() {
-		t.Error("review still active after closeReview")
+	app.closeUpdateReview()
+	if app.updateReview.active() {
+		t.Error("review still active after closeUpdateReview")
 	}
 	if app.filelist.viewMode != FileViewTree {
 		t.Errorf("view mode after the review = %d, want the tree view from before", app.filelist.viewMode)
@@ -259,8 +259,8 @@ func TestReviewKeys(t *testing.T) {
 	app, _ := reviewTestApp(t)
 	app.handleKey(runeKey(" "))
 	app.handleKey(runeKey("c"))
-	if len(app.filelist.marked) != 0 || app.dialog.Active() || app.review.phase != reviewPreview {
-		t.Errorf("space and c during a preview: marks %d dialog %v phase %d", len(app.filelist.marked), app.dialog.Active(), app.review.phase)
+	if len(app.filelist.marked) != 0 || app.dialog.Active() || app.updateReview.phase != reviewPreview {
+		t.Errorf("space and c during a preview: marks %d dialog %v phase %d", len(app.filelist.marked), app.dialog.Active(), app.updateReview.phase)
 	}
 	// A key that only looks passes through to the pane.
 	before := app.filelist.cursor
@@ -273,15 +273,15 @@ func TestReviewKeys(t *testing.T) {
 	app, argsFile := reviewTestApp(t)
 	app.search.active = true
 	app.handleKey(runeKey("u"))
-	if app.review.phase != reviewPreview {
-		t.Errorf("u typed into the search field moved the review to phase %d", app.review.phase)
+	if app.updateReview.phase != reviewPreview {
+		t.Errorf("u typed into the search field moved the review to phase %d", app.updateReview.phase)
 	}
 	app.search.active = false
 
 	// u starts the update once; a second u does not start another.
 	cmd := app.handleKey(runeKey("u"))
-	if cmd == nil || app.review.phase != reviewRunning {
-		t.Fatalf("u: cmd nil %v, phase %d; want a command and reviewRunning", cmd == nil, app.review.phase)
+	if cmd == nil || app.updateReview.phase != reviewRunning {
+		t.Fatalf("u: cmd nil %v, phase %d; want a command and reviewRunning", cmd == nil, app.updateReview.phase)
 	}
 	// u returns the update together with the tick that keeps the
 	// running line alive; the update is the first of the two.
@@ -297,8 +297,8 @@ func TestReviewKeys(t *testing.T) {
 	// command would only wait out the banner (3 s). Whether cvs ran
 	// again is what counts, and the stand-in records every run.
 	app.handleKey(runeKey("u"))
-	if app.review.phase != reviewRunning || !strings.Contains(app.notification, "still running") {
-		t.Errorf("a second u: phase %d, banner %q; want it refused as still running", app.review.phase, app.notification)
+	if app.updateReview.phase != reviewRunning || !strings.Contains(app.notification, "still running") {
+		t.Errorf("a second u: phase %d, banner %q; want it refused as still running", app.updateReview.phase, app.notification)
 	}
 	if after, _ := os.ReadFile(argsFile); string(after) != string(runs) {
 		t.Error("a second u ran cvs again")
@@ -307,7 +307,7 @@ func TestReviewKeys(t *testing.T) {
 	// U without local changes has nothing to overwrite; with them it
 	// asks before it overwrites.
 	app, _ = reviewTestApp(t)
-	app.review.entries = map[string]string{"top.txt": "U"}
+	app.updateReview.entries = map[string]string{"top.txt": "U"}
 	app.handleKey(runeKey("U"))
 	if app.dialog.Active() {
 		t.Error("U opened the force-update question without local changes")
@@ -321,28 +321,28 @@ func TestReviewKeys(t *testing.T) {
 	// esc cancels the preview and gives the view back.
 	app, _ = reviewTestApp(t)
 	app.handleKey(tea.KeyMsg{Type: tea.KeyEsc})
-	if app.review.active() || app.filelist.viewMode != FileViewTree {
-		t.Errorf("esc: review active %v, view mode %d", app.review.active(), app.filelist.viewMode)
+	if app.updateReview.active() || app.filelist.viewMode != FileViewTree {
+		t.Errorf("esc: review active %v, view mode %d", app.updateReview.active(), app.filelist.viewMode)
 	}
 }
 
 func TestFinishReviewedUpdate(t *testing.T) {
 	// A failed update that had already fetched a file: both are shown.
 	app, _ := reviewTestApp(t)
-	app.review.phase = reviewRunning
+	app.updateReview.phase = reviewRunning
 	app.finishReviewedUpdate(updateDoneMsg{
 		paths: []string{"."}, err: errors.New("cvs update exited 1"),
 		result: cvs.ParseUpdate("U top.txt\n", "", ""),
 	})
-	if app.review.phase != reviewResult || app.review.err == nil || app.review.entries["top.txt"] != "U" {
-		t.Errorf("failed update: %+v, want the result phase with the error and the fetched file", app.review)
+	if app.updateReview.phase != reviewResult || app.updateReview.err == nil || app.updateReview.entries["top.txt"] != "U" {
+		t.Errorf("failed update: %+v, want the result phase with the error and the fetched file", app.updateReview)
 	}
 
 	// An update that changed nothing leaves no empty list behind.
 	app, _ = reviewTestApp(t)
-	app.review.phase = reviewRunning
+	app.updateReview.phase = reviewRunning
 	app.finishReviewedUpdate(updateDoneMsg{paths: []string{"."}, result: cvs.ParseUpdate("", "", "")})
-	if app.review.active() {
+	if app.updateReview.active() {
 		t.Error("review still open after an update that changed nothing")
 	}
 }
@@ -386,7 +386,7 @@ func TestReviewHoldsFollow(t *testing.T) {
 	if app.followIdle() {
 		t.Error("followIdle = true during a review")
 	}
-	app.closeReview()
+	app.closeUpdateReview()
 	if !app.followIdle() {
 		t.Error("followIdle = false after the review closed")
 	}
@@ -398,24 +398,24 @@ func TestReviewHoldsFollow(t *testing.T) {
 // second run has to reach the review too (audit 2026-12-07, B3).
 func TestReviewTakesTheRerunForBlockedFiles(t *testing.T) {
 	app, _ := reviewTestApp(t)
-	app.review.phase = reviewRunning
+	app.updateReview.phase = reviewRunning
 	model, _ := app.Update(updateDoneMsg{
 		paths: []string{"."}, inTheWay: []string{"sub/new.txt"},
 		result: cvs.ParseUpdate("U top.txt\n", "", ""),
 	})
 	after := model.(App)
-	if after.review.entries["sub/new.txt"] != "!" || after.review.entries["top.txt"] != "U" {
-		t.Fatalf("first run: entries %v, want top.txt fetched and sub/new.txt blocked", after.review.entries)
+	if after.updateReview.entries["sub/new.txt"] != "!" || after.updateReview.entries["top.txt"] != "U" {
+		t.Fatalf("first run: entries %v, want top.txt fetched and sub/new.txt blocked", after.updateReview.entries)
 	}
 	model, _ = after.Update(updateDoneMsg{paths: []string{"sub/new.txt"}, result: cvs.ParseUpdate("U sub/new.txt\n", "", "")})
 	after = model.(App)
-	if after.review.entries["sub/new.txt"] != "U" || after.review.entries["top.txt"] != "U" {
-		t.Errorf("after the re-run: entries %v, want both fetched", after.review.entries)
+	if after.updateReview.entries["sub/new.txt"] != "U" || after.updateReview.entries["top.txt"] != "U" {
+		t.Errorf("after the re-run: entries %v, want both fetched", after.updateReview.entries)
 	}
 
 	// An update of some other file meanwhile is not the review's.
 	model, _ = after.Update(updateDoneMsg{paths: []string{"sub/deep/modified.txt"}, result: cvs.ParseUpdate("U sub/deep/modified.txt\n", "", "")})
-	if _, listed := model.(App).review.entries["sub/deep/modified.txt"]; listed {
+	if _, listed := model.(App).updateReview.entries["sub/deep/modified.txt"]; listed {
 		t.Error("an unrelated file update was taken into the review")
 	}
 }
@@ -428,11 +428,11 @@ func TestForceUpdateFromPreviewAlwaysEndsTheRun(t *testing.T) {
 	app, _ := reviewTestApp(t)
 	model, _ := app.Update(forceUpdateMsg{paths: []string{"."}})
 	running := model.(App)
-	if running.review.phase != reviewRunning {
-		t.Fatalf("after the confirmed force update: phase %d, want reviewRunning", running.review.phase)
+	if running.updateReview.phase != reviewRunning {
+		t.Fatalf("after the confirmed force update: phase %d, want reviewRunning", running.updateReview.phase)
 	}
 	model, _ = running.Update(actionDoneMsg{paths: []string{"."}, err: errors.New("path escapes the working copy")})
-	if after := model.(App); after.review.phase == reviewRunning {
+	if after := model.(App); after.updateReview.phase == reviewRunning {
 		t.Error("the review is still running after the force update came back failed")
 	}
 }

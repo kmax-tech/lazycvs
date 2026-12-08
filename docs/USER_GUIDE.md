@@ -639,9 +639,26 @@ To clear them in bulk:
 lazycvs clean-backups          # scrubs the current directory tree
 lazycvs clean-backups -n       # dry-run: lists what would be removed
 lazycvs clean-backups path/to  # scoped to a subtree
+lazycvs clean-backups -cvs-copies  # also cvs's own copies, see below
 ```
 
-Skips `CVS/` administrative directories.
+Skips `CVS/` administrative directories. Flags go before the path;
+`clean-backups path/to -n` is refused rather than run without `-n`.
+
+cvs keeps a copy of its own whenever an update overwrites a file you
+had changed: `.#<file>.<rev>` next to the file ("Locally modified
+f.txt moved to .#f.txt.1.4"). A force update (`U`) relies on these;
+they are hidden in the file listing. `clean-backups` leaves them alone
+unless you pass `-cvs-copies`, because after a force update they can
+be the only copy of your changes. With `-cvs-copies` it removes every
+regular file whose name has that shape — `.#`, a name, and a revision
+of at least two numbers — and so leaves Emacs's lock links
+(`.#<file>`) alone. It goes by the name: a file of your own called
+`.#report.2024.12` would go too. Look first with `-n`:
+
+```bash
+lazycvs clean-backups -cvs-copies -n path/to
+```
 
 ## Configuration
 

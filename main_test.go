@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 )
 
@@ -79,5 +82,96 @@ func TestFileArgument(t *testing.T) {
 	}
 	if got := selectionPath("sub", ""); got != "sub" {
 		t.Errorf("selectionPath without a file = %q, want the directory", got)
+	}
+}
+
+// clean-backups removes lazycvs's own backup files always and cvs's
+// copies of overwritten files only with -cvs-copies. It leaves alone what
+// merely looks similar, and everything below a CVS/ directory.
+func TestCleanBackups(t *testing.T) {
+	// name → whether it is removed without -cvs / with -cvs.
+	files := map[string][2]bool{
+		"notes.txt":                  {false, false},
+		"notes.txt.lazycvs-backup":   {true, true},
+		"sub/img.jpg.lazycvs-backup": {true, true},
+		".#notes.txt.1.4":            {false, true},
+		"sub/.#f.txt.1.1.1.1":        {false, true},
+		".#notes.txt":                {false, false}, // no revision
+		".#notes.txt.orig":           {false, false}, // no revision
+		// Not told apart from the copy of a file "v2" at a one-number
+		// revision; cvs has no such revisions, so two numbers are asked.
+		".#v2.1":                        {false, false},
+		"CVS/.#Entries.1.2":             {false, false},
+		"CVS/Entries.lazycvs-backup":    {false, false},
+		"sub/CVS/x.txt.lazycvs-backup":  {false, false},
+		"notes.txt.lazycvs-backup.keep": {false, false},
+	}
+	for i, cvsCopies := range []bool{false, true} {
+		for _, dryRun := range []bool{true, false} {
+			root := t.TempDir()
+			for name := range files {
+				p := filepath.Join(root, name)
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// What Emacs leaves next to a file being edited.
+			lock := filepath.Join(root, ".#lock.txt.1.2")
+			if err := os.Symlink("user@host.1234", lock); err != nil {
+				t.Fatal(err)
+			}
+
+			// lazycvs's own backup goes by its suffix whatever it is —
+			// here a symbolic link. It is counted on top of the table.
+			linked := filepath.Join(root, "linked.lazycvs-backup")
+			if err := os.Symlink("notes.txt", linked); err != nil {
+				t.Fatal(err)
+			}
+
+			var out, errOut bytes.Buffer
+			count, err := cleanBackups(root, cvsCopies, dryRun, &out, &errOut)
+			count-- // linked.lazycvs-backup
+			if _, statErr := os.Lstat(linked); (statErr != nil) == dryRun {
+				t.Errorf("cvs=%v dryRun=%v: linked.lazycvs-backup still there = %v, want %v", cvsCopies, dryRun, statErr == nil, dryRun)
+			}
+			if err != nil || errOut.Len() > 0 {
+				t.Fatalf("cleanBackups(cvs=%v, dryRun=%v): %v %s", cvsCopies, dryRun, err, errOut.String())
+			}
+			var wantGone, gone, listed []string
+			for name, removed := range files {
+				if removed[i] {
+					wantGone = append(wantGone, name)
+				}
+				if _, statErr := os.Lstat(filepath.Join(root, name)); statErr != nil {
+					gone = append(gone, name)
+				}
+				if strings.Contains(out.String(), filepath.Join(root, name)+"\n") {
+					listed = append(listed, name)
+				}
+			}
+			sort.Strings(wantGone)
+			sort.Strings(gone)
+			sort.Strings(listed)
+			want := strings.Join(wantGone, " ")
+			if count != len(wantGone) {
+				t.Errorf("cvs=%v dryRun=%v: count = %d, want %d", cvsCopies, dryRun, count, len(wantGone))
+			}
+			if got := strings.Join(listed, " "); got != want {
+				t.Errorf("cvs=%v dryRun=%v: printed %q, want %q", cvsCopies, dryRun, got, want)
+			}
+			wantRemoved := want
+			if dryRun {
+				wantRemoved = ""
+			}
+			if got := strings.Join(gone, " "); got != wantRemoved {
+				t.Errorf("cvs=%v dryRun=%v: removed %q, want %q", cvsCopies, dryRun, got, wantRemoved)
+			}
+			if _, statErr := os.Lstat(lock); statErr != nil {
+				t.Errorf("cvs=%v dryRun=%v: the symbolic link .#lock.txt.1.2 was removed", cvsCopies, dryRun)
+			}
+		}
 	}
 }

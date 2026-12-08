@@ -7,9 +7,11 @@ import (
 	"github.com/kmax-tech/lazycvs/config"
 	"github.com/kmax-tech/lazycvs/cvs"
 	"github.com/kmax-tech/lazycvs/tui"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -284,18 +286,29 @@ func runSetupMode(args []string) {
 	runApp(newWorkDir, "", "", cfgMgr, *cvsBin, "", tui.StartActionNone)
 }
 
-// runCleanBackups walks a path looking for .lazycvs-backup sidecar files
-// and removes them. Defaults to the current directory; a positional arg
-// overrides. Dry-run mode prints what would be deleted without touching
+// runCleanBackups removes backup copies below a path: lazycvs's own
+// `<file>.lazycvs-backup` files and, with -cvs-copies, the copies cvs writes
+// before it overwrites a locally modified file (`.#<file>.<rev>`).
+// Defaults to the current directory; a positional arg overrides.
+// Dry-run mode (-n) prints what would be deleted without touching
 // disk. Headless — no TUI, just stdout, so it's easy to run from
 // scripts or one-off after a noisy revert session.
 func runCleanBackups(args []string) {
 	fs := flag.NewFlagSet("clean-backups", flag.ExitOnError)
 	dryRun := fs.Bool("n", false, "list candidates but don't delete (dry-run)")
+	cvsCopies := fs.Bool("cvs-copies", false, "also remove cvs's own copies of overwritten files (.#<file>.<rev>)")
 	_ = fs.Parse(args)
 
 	root := "."
-	if pos := fs.Args(); len(pos) > 0 {
+	pos := fs.Args()
+	// Flag parsing stops at the first path: in "clean-backups dir -n"
+	// the -n would be read as a second path and ignored — a dry run
+	// that deletes. Refuse it.
+	if len(pos) > 1 {
+		fmt.Fprintf(os.Stderr, "Error: clean-backups takes one path, and flags go before it (got %q after %q).\n", pos[1:], pos[0])
+		os.Exit(2)
+	}
+	if len(pos) == 1 {
 		root = pos[0]
 	}
 	abs, err := resolvePath(root)
@@ -304,31 +317,7 @@ func runCleanBackups(args []string) {
 		os.Exit(1)
 	}
 
-	var count int
-	walkErr := filepath.Walk(abs, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil // tolerate unreadable subtrees
-		}
-		// Don't descend into CVS metadata — never our backup files there
-		// and the dir is otherwise off-limits for hygiene reasons.
-		if info.IsDir() && info.Name() == "CVS" {
-			return filepath.SkipDir
-		}
-		if info.IsDir() || !strings.HasSuffix(info.Name(), ".lazycvs-backup") {
-			return nil
-		}
-		if *dryRun {
-			fmt.Println(path)
-		} else {
-			if err := os.Remove(path); err != nil {
-				fmt.Fprintf(os.Stderr, "Error: cannot remove %s: %v\n", path, err)
-				return nil
-			}
-			fmt.Println("removed", path)
-		}
-		count++
-		return nil
-	})
+	count, walkErr := cleanBackups(abs, *cvsCopies, *dryRun, os.Stdout, os.Stderr)
 	if walkErr != nil {
 		fmt.Fprintf(os.Stderr, "Error: walk failed: %v\n", walkErr)
 		os.Exit(1)
@@ -339,6 +328,66 @@ func runCleanBackups(args []string) {
 		fmt.Printf("\n%d backup(s) removed under %s\n", count, abs)
 	}
 }
+
+// cleanBackups removes the backup copies below root (see isBackupCopy
+// for what counts; cvsCopies includes cvs's own) and returns how many.
+// With dryRun it removes nothing and prints each path to out; otherwise
+// it prints "removed <path>". A file that cannot be removed is reported
+// on errOut and not counted; unreadable subtrees are passed over.
+// CVS/ administrative directories are never entered.
+func cleanBackups(root string, cvsCopies, dryRun bool, out, errOut io.Writer) (count int, err error) {
+	err = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil // tolerate unreadable subtrees
+		}
+		// Don't descend into CVS metadata — never our backup files there
+		// and the dir is otherwise off-limits for hygiene reasons.
+		if info.IsDir() && info.Name() == "CVS" {
+			return filepath.SkipDir
+		}
+		if !isBackupCopy(info, cvsCopies) {
+			return nil
+		}
+		if dryRun {
+			fmt.Fprintln(out, path)
+		} else {
+			if err := os.Remove(path); err != nil {
+				fmt.Fprintf(errOut, "Error: cannot remove %s: %v\n", path, err)
+				return nil
+			}
+			fmt.Fprintln(out, "removed", path)
+		}
+		count++
+		return nil
+	})
+	return count, err
+}
+
+// isBackupCopy reports whether a directory entry is a backup copy that
+// clean-backups removes:
+//   - `<file>.lazycvs-backup`, written by lazycvs before a revert;
+//   - with cvsCopies, `.#<file>.<rev>`, written by cvs before an update
+//     overwrites a locally modified file ("Locally modified f.txt moved
+//     to .#f.txt.1.4"). Only a regular file whose name ends in a
+//     revision number counts: Emacs keeps its lock for a file being
+//     edited as a symbolic link named `.#<file>`.
+//
+// Both are told by the name alone. A directory is never one.
+func isBackupCopy(info os.FileInfo, cvsCopies bool) bool {
+	if info.IsDir() {
+		return false
+	}
+	if strings.HasSuffix(info.Name(), ".lazycvs-backup") {
+		return true
+	}
+	return cvsCopies && info.Mode().IsRegular() && cvsCopyRe.MatchString(info.Name())
+}
+
+// cvsCopyRe matches the name cvs gives its copy of a file it is about
+// to overwrite: ".#", the file's name, a dot, the revision the working
+// file was based on (1.4, 1.1.1.1, 1.2.2.3). It goes by the shape of the
+// name: a file of the user's called ".#report.2024.12" matches too.
+var cvsCopyRe = regexp.MustCompile(`^\.#.+\.\d+(\.\d+)+$`)
 
 // resolvePath turns a user-supplied path into an absolute path. It expands a
 // leading "~" to the home directory and, if the path points at a file, returns

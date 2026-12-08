@@ -1,6 +1,6 @@
 # Plan: Die offenen Punkte aus TODO.md abarbeiten, die ohne Server und ohne Max am Gerät lösbar sind
 
-**Stand:** 2026-12-08 · Schritt 1 von 8 · arbeitet
+**Stand:** 2026-12-08 · Schritt 2 von 8 · arbeitet
 
 **Ziel.** Vier bekannte Fehler sind behoben, die Befunde der zwei Audits (Tasten vom 2026-11-11, Doppelungen vom 2026-12-07) sind abgearbeitet, und der Statusfilter lässt sich auf einen einzelnen Status stellen. Auftrag von Max am 2026-12-08.
 
@@ -8,8 +8,8 @@
 
 ## Schritte
 
-1. → Das Ignorieren mehrerer markierter Dateien meldet einen Schreibfehler der `.cvsignore` (`markedBulkIgnore`, `tui/app_actions.go`).
-2. ○ Die Update-Vorschau listet auch Dateien, die zum Löschen vorgemerkt sind (`R`).
+1. ✓ Das Ignorieren mehrerer markierter Dateien meldet einen Schreibfehler der `.cvsignore` (`markedBulkIgnore`, `tui/app_actions.go`; `issues/075-bulk-ignore-swallowed-a-failed-cvsignore-write.md`).
+2. → Die Update-Vorschau listet auch Dateien, die zum Löschen vorgemerkt sind (`R`).
 3. ○ Die obere Zeile der Tastenleiste nennt während einer Prüfung keine gesperrten Tasten mehr.
 4. ○ Test für den Abbruch der Wiederholung beim Status-Abruf (`retryGiveUpAfter`, `tui/app_status.go`).
 5. ○ Tasten-Audit (`issues/025-keymap-audit-2026-11-11.md`), je ein Commit:
@@ -26,7 +26,9 @@
 - Die Tasten `u`/`U`/`esc` in der Update-Ansicht bleiben (statt `y`/`r`/`n`): Ja von Max, 2026-12-08.
 - Einzelfilter nach Status: Max fragte am 2026-12-08, ob das als Auswahlfenster mit direkter Auswahl geht. Geht und wird so gebaut (Schritt 7); Tasten und Aussehen sind mein Vorschlag, ein Ja von Max dazu steht aus.
 
+- Ignore-Liste am Server (`CVSROOT/cvsignore`): Max vermutet am 2026-12-08, dass der Server keine hat. Offen, bei Max: einmal `cvs -d :ext:huvi7201@webis.uni-weimar.de:/srv/cvsroot co -p CVSROOT/cvsignore` laufen lassen; kommt nichts zurück, fällt der Punkt aus `TODO.md`.
+
 ## Geprüft und nicht geprüft
 
-- Geprüft: noch nichts.
+- Geprüft: Schritt 1 mit `TestBulkIgnoreReportsAWriteFailure`, vor der Korrektur rot.
 - Nicht geprüft: alles, was den echten Server braucht, bleibt in `TODO.md`.

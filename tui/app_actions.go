@@ -826,23 +826,38 @@ func (m *App) removeFavorite() tea.Cmd {
 	return m.setResult(fmt.Sprintf("✓ Removed %s from favorites", path), true)
 }
 
+// markedBulkIgnore adds each path's name to the .cvsignore of its
+// directory. A file whose .cvsignore could be written loses its mark;
+// one whose write failed keeps it for a retry, and the failure is a
+// console line of its own and counted in the banner.
+// Side effects: writes .cvsignore files, changes the marks.
 func (m *App) markedBulkIgnore(paths []string) tea.Cmd {
 	written := 0
+	var firstErr error
 	for _, p := range paths {
 		dir := filepath.Dir(p)
 		ignPath := filepath.Join(m.exec.WorkDir, dir, ".cvsignore")
-		if err := fs.AppendIgnoreEntries(ignPath, base(p)); err == nil {
-			written++
-			// Worklist model: only successfully-ignored paths are
-			// consumed; a failed write keeps its mark for a retry.
-			delete(m.filelist.marked, p)
+		if err := fs.AppendIgnoreEntries(ignPath, base(p)); err != nil {
+			m.cmdLog.LogFileOp("echo "+base(p)+" >> "+filepath.Join(dir, ".cvsignore")+"  # ignore bulk", err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
+		written++
+		delete(m.filelist.marked, p)
 	}
 	if written > 0 {
 		m.cmdLog.LogFileOp(fmt.Sprintf("echo %d name(s) >> .cvsignore  # ignore bulk", written), nil)
 	}
 	m.markedTab.Refresh(m.filelist.marked, m.resolveFileStatus)
-	return m.refreshStatusForPaths(paths)
+	refresh := m.refreshStatusForPaths(paths)
+	if firstErr == nil {
+		return refresh
+	}
+	m.console.refreshContent()
+	label := fmt.Sprintf("%d of %s", len(paths)-written, countLabel(len(paths), "file"))
+	return tea.Batch(m.setResult(actionFailure("Ignore", label, firstErr), false), refresh)
 }
 
 // doUpdatePaths runs `cvs update -d -P` on the given paths. Returns

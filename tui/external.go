@@ -608,21 +608,6 @@ func (m *App) launchExternalDiffForCurrent(selectedPath string) tea.Cmd {
 	return m.launchExternalDiffFor(path, sideForRev(fromRev), sideForRev(toRev))
 }
 
-// handleConflictResolve applies a resolution choice to a file with merge
-// markers and refreshes its status. Lives next to the merge launching code
-// because both walk the conflict-resolution flow.
-func (m *App) handleConflictResolve(msg conflictResolveMsg) tea.Cmd {
-	fullPath := filepath.Join(m.exec.WorkDir, msg.path)
-	data, err := os.ReadFile(fullPath)
-	if err != nil {
-		return nil
-	}
-	resolved := cvs.ResolveConflict(string(data), msg.choice, 0) // 0 = all regions
-	err = os.WriteFile(fullPath, []byte(resolved), 0644)
-	m.cmdLog.LogFileOp("resolve "+msg.path+" --keep="+msg.choice+"  # strip conflict markers", err)
-	return m.refreshStatusForPaths([]string{msg.path})
-}
-
 // openInOS opens the given path with the OS default viewer (macOS open,
 // Linux xdg-open). The launch is fire-and-forget — we don't wait for the
 // viewer to exit and don't surface launch failures.

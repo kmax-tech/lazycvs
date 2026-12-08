@@ -31,7 +31,7 @@ The app follows a strict **data/rendering separation**: the CVS layer produces G
   - `executor.go` — Runs cvs commands via `os/exec` with mutex serialization and timeout
   - `parser.go` — Parses `cvs update` output into `UpdateResult` structs
   - `diff.go` — Unified diff parser, side-by-side builder
-  - `conflict.go` — Conflict marker parser (`<<<<<<<` / `=======` / `>>>>>>>`), `HasConflictMarkers` precondition check
+  - `conflict.go` — `HasConflictMarkers`, the check for conflict markers (`<<<<<<<` / `=======` / `>>>>>>>`) before a commit
   - `log.go` / `status.go` — parsers for `cvs log`, `cvs status` (`cvs annotate` output is shown as cvs prints it)
   - `commandlog.go` — Ring buffer with unread-error counter
 - **`tui/`** — Bubble Tea TUI (lazygit-style panels). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the file split, message flow, and central commit/remove/update pattern.

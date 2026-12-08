@@ -1645,9 +1645,6 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ignoreMsg:
 		return m, m.handleIgnore(msg)
 
-	case conflictResolveMsg:
-		return m, m.handleConflictResolve(msg)
-
 	case forceUpdateMsg:
 		tick := m.beginForcedRun(msg.paths)
 		for _, p := range msg.paths {

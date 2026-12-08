@@ -26,7 +26,6 @@ const (
 	DialogRevert
 	DialogRemove
 	DialogIgnore
-	DialogConflict
 	DialogHelp
 	DialogForceUpdate
 	DialogNotice
@@ -58,7 +57,6 @@ type DialogModel struct {
 	// of hard-coding M for everything. Set by OpenCommit alongside files.
 	commitStatuses map[string]string
 	input          textinput.Model
-	conflict       *cvs.ConflictFile
 	// filterCurrent is the filter set when the filter dialog opened,
 	// filterCursor the row its cursor is on.
 	filterCurrent statusFilter
@@ -252,12 +250,6 @@ func (m *DialogModel) OpenIgnore(path string) {
 	m.path = path
 }
 
-func (m *DialogModel) OpenConflict(path string, conflict *cvs.ConflictFile) {
-	m.kind = DialogConflict
-	m.path = path
-	m.conflict = conflict
-}
-
 // OpenHelp shows the keymap, scrolled to the section for where the
 // user actually is. A hundred lines of scroll text that always starts
 // at "Navigation" answers the question the user did not ask: pressing ?
@@ -428,10 +420,6 @@ type removeDoneMsg struct {
 type ignoreMsg struct {
 	path   string
 	choice int // 1=local, 2=global pattern, 3=global exact
-}
-type conflictResolveMsg struct {
-	path   string
-	choice string // "local" or "server"
 }
 type forceUpdateMsg struct {
 	paths []string
@@ -716,8 +704,6 @@ func (m DialogModel) Update(msg tea.Msg) (DialogModel, tea.Cmd) {
 			return m.updateIgnore(msg)
 		case DialogFilter:
 			return m.updateFilter(msg)
-		case DialogConflict:
-			return m.updateConflict(msg)
 		case DialogForceUpdate:
 			return m.updateForceUpdate(msg)
 		case DialogDeleteBackups:
@@ -1071,31 +1057,6 @@ func (m DialogModel) updateInTheWay(msg tea.KeyMsg) (DialogModel, tea.Cmd) {
 	return m, nil
 }
 
-func (m DialogModel) updateConflict(msg tea.KeyMsg) (DialogModel, tea.Cmd) {
-	switch msg.String() {
-	case "l":
-		path := m.path
-		m.Close()
-		return m, func() tea.Msg {
-			return conflictResolveMsg{path: path, choice: "local"}
-		}
-	case "s":
-		path := m.path
-		m.Close()
-		return m, func() tea.Msg {
-			return conflictResolveMsg{path: path, choice: "server"}
-		}
-	case "e":
-		path := m.path
-		m.Close()
-		return m, openEditor(path)
-	case keys.Escape.Keys()[0]:
-		m.Close()
-		return m, nil
-	}
-	return m, nil
-}
-
 func (m DialogModel) View() string {
 	if m.kind == DialogNone {
 		return ""
@@ -1126,8 +1087,6 @@ func (m DialogModel) View() string {
 		content = m.viewIgnore()
 	case DialogFilter:
 		content = m.viewFilter()
-	case DialogConflict:
-		content = m.viewConflict()
 	case DialogForceUpdate:
 		content = m.viewForceUpdate()
 	case DialogDeleteBackups:
@@ -1361,27 +1320,6 @@ func (m DialogModel) viewIgnore() string {
 	b.WriteString(" [2] Pattern *" + ext(m.path) + " (global ~/.cvsignore)\n")
 	b.WriteString(" [3] \"" + base(m.path) + "\" everywhere (global)\n\n")
 	b.WriteString(helpStyle.Render("1-3:choose  esc:cancel"))
-	return b.String()
-}
-
-func (m DialogModel) viewConflict() string {
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("Conflict — "+m.path) + "\n\n")
-
-	if m.conflict != nil && len(m.conflict.Regions) > 0 {
-		r := m.conflict.Regions[0]
-		b.WriteString(fmt.Sprintf("Region %d of %d:\n\n", 1, len(m.conflict.Regions)))
-		b.WriteString(titleStyle.Render("LOCAL (yours):") + "\n")
-		for _, line := range r.LocalLines {
-			b.WriteString("  " + diffAdd.Render(line) + "\n")
-		}
-		b.WriteString("\n" + titleStyle.Render("SERVER (theirs):") + "\n")
-		for _, line := range r.ServerLines {
-			b.WriteString("  " + diffDel.Render(line) + "\n")
-		}
-	}
-
-	b.WriteString("\n" + helpStyle.Render("l:keep local  s:keep server  e:edit  esc:cancel"))
 	return b.String()
 }
 

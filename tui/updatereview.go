@@ -352,7 +352,7 @@ func (m *App) handleUpdatePreview(msg updatePreviewMsg) tea.Cmd {
 func (m *App) showUpdateReview(next updateReview) {
 	// Only the view mode changes; the status filter is passed on as
 	// the user has it.
-	m.filelist.lendView(listView{mode: FileViewFlat, changedOnly: m.filelist.changedOnly})
+	m.filelist.lendView(listView{mode: FileViewFlat, filter: m.filelist.filter})
 	m.updateReview = next
 	m.activeTab = TabTree
 	m.focus = PanelRight

@@ -451,7 +451,7 @@ var keyRegistry = []keyEntry{
 		helpDesc: "tree view: fold / unfold every subdirectory"},
 	{binding: keys.Filter, group: groupView, scope: scopeGlobal, tabs: fileTabs,
 		bar: 30, barSegment: "view", applies: outsideConsole,
-		section: "View & filters", helpDesc: "status filter on/off: only changed files (M/C/?/A/R/U)"},
+		section: "View & filters", helpDesc: "status filter: choose all files, every file with a status, or one status (F F: with a status on/off)"},
 	{binding: keys.HideIgnored, group: groupView, scope: scopeGlobal, tabs: fileTabs,
 		bar: 40, barSegment: "view",
 		section: "View & filters", helpDesc: "toggle hide-ignored on both panes"},

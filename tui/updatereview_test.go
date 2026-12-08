@@ -204,7 +204,7 @@ func TestReviewHoldsTheFilePane(t *testing.T) {
 	}
 
 	app.updateFileListForDir("sub") // the tree cursor moved
-	app.filelist.changedOnly = true
+	app.filelist.filter = filterAnyStatus
 	app.filelist.hideIgnored = true
 	if got := listedPaths(app); got != want {
 		t.Errorf("after a rebuild for another directory with filters on: %q, want %q", got, want)
@@ -241,7 +241,7 @@ func TestReviewHoldsTheFilePane(t *testing.T) {
 		t.Errorf("result lists %q, want the fetched file marked ✓", got)
 	}
 
-	app.filelist.changedOnly = false
+	app.filelist.filter = filterAll
 	app.closeUpdateReview()
 	if app.updateReview.active() {
 		t.Error("review still active after closeUpdateReview")

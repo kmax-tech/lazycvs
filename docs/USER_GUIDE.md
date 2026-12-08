@@ -286,8 +286,13 @@ Changed files any number of levels down always get a row (attached to
 their top-level subdirectory in the tree view), so every count in a
 directory badge has a selectable file behind it.
 
-`F` switches the status filter on and off: on, the list shows only
-files that carry a status (M/C/?/A/R/U); a second press shows all again.
+`F` opens the status filter, a small window with one row per choice:
+all files (`0`), every file that carries a status (`F`), or only the
+files with one status (`m`, `c`, `r`, `a`, `u`, `?` — the status
+letter, in either case). Press the row's key, click the row, or move
+with `j`/`k` and press `Enter`; `Esc` leaves the filter as it is.
+`F` `F` is the quick switch: it sets "every file with a status", and
+clears whatever filter is set.
 
 The file-list header names the state it is in — view mode, whether
 ignored files are hidden, the active filter — and the count of files it
@@ -803,7 +808,7 @@ path = "docs"
 
 **Untracked-file cleanup**
 1. `1` → Tree
-2. `F` → only changed files; the `?` rows are the untracked ones
+2. `F` then `?` → only the untracked files
 3. `space` on each `?` file to mark it
 4. `i` to bulk-add to `.cvsignore`, OR `D` to remove from disk
 

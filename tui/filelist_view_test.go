@@ -7,8 +7,8 @@ import "testing"
 // lendView nor a returnView without a loan changes anything.
 func TestFileListLendsAndReturnsItsView(t *testing.T) {
 	m := NewFileListModel()
-	m.viewMode, m.changedOnly = FileViewFlat, true
-	view := func() listView { return listView{mode: m.viewMode, changedOnly: m.changedOnly} }
+	m.viewMode, m.filter = FileViewFlat, filterAnyStatus
+	view := func() listView { return listView{mode: m.viewMode, filter: m.filter} }
 	own := view()
 
 	m.returnView()
@@ -16,7 +16,7 @@ func TestFileListLendsAndReturnsItsView(t *testing.T) {
 		t.Errorf("returnView without a loan: %+v, want the view untouched %+v", view(), own)
 	}
 
-	review := listView{mode: FileViewTree, changedOnly: false}
+	review := listView{mode: FileViewTree, filter: filterAll}
 	m.lendView(review)
 	if view() != review {
 		t.Errorf("after lendView: %+v, want %+v", view(), review)

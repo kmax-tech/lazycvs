@@ -301,7 +301,7 @@ func (m *App) handleBackupsFound(msg backupsFoundMsg) tea.Cmd {
 	m.backups.overlay = &listOverlay{selected: preselected(msg.copies)}
 	// Grouped by subdirectory, so the names stay short; no status
 	// filter, because a backup carries no status and would be hidden.
-	m.filelist.lendView(listView{mode: FileViewTree, changedOnly: false})
+	m.filelist.lendView(listView{mode: FileViewTree, filter: filterAll})
 	m.activeTab = TabTree
 	m.focus = PanelRight
 	m.updateFileList()

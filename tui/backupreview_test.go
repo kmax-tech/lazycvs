@@ -182,7 +182,7 @@ func TestBackupReviewListsTheBackupsBelowTheDirectory(t *testing.T) {
 func TestBackupReviewDeletesOnlyAfterDAndYes(t *testing.T) {
 	app, elsewhere := backupTestApp(t)
 	app.filelist.viewMode = FileViewFlat
-	app.filelist.changedOnly = true
+	app.filelist.filter = filterAnyStatus
 	openBackupReview(t, app)
 	all := append([]string{identicalBackup, differingBackup, orphanBackup}, elsewhere...)
 	stillAllThere := func(after string) {
@@ -241,8 +241,8 @@ func TestBackupReviewDeletesOnlyAfterDAndYes(t *testing.T) {
 	if app.backups.active() || app.filelist.overlay != nil {
 		t.Error("esc did not close the review")
 	}
-	if app.filelist.viewMode != FileViewFlat || !app.filelist.changedOnly {
-		t.Errorf("view mode %v, filter %v after the review; want them as before (flat, on)", app.filelist.viewMode, app.filelist.changedOnly)
+	if app.filelist.viewMode != FileViewFlat || app.filelist.filter != filterAnyStatus {
+		t.Errorf("view mode %v, filter %v after the review; want them as before (flat, on)", app.filelist.viewMode, app.filelist.filter)
 	}
 }
 

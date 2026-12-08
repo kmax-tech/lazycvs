@@ -184,7 +184,7 @@ func TestFileListHeaderNamesItsState(t *testing.T) {
 	if got := head(); !strings.Contains(got, "ignored:shown") {
 		t.Errorf("header should say ignored:shown once they are: %q", got)
 	}
-	fl.changedOnly = true
+	fl.filter = filterAnyStatus
 	if got := head(); !strings.Contains(got, "filter:changed") {
 		t.Errorf("header should name the active filter: %q", got)
 	}

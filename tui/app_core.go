@@ -987,8 +987,7 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.dialog.Active() {
 			// Wheel scrolls the dialog's own viewport (help / notice);
 			// the panels underneath must not move while covered.
-			m.dialog.HandleMouse(msg)
-			return m, nil
+			return m, m.dialog.HandleMouse(msg)
 		}
 		if !m.search.active {
 			prevFocus := m.focus
@@ -1638,6 +1637,10 @@ func (m App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		//     left panel; the diff refreshes for the new
 		//     selection on the next event tick.
 		return m, m.revealPath(msg.path)
+
+	case filterChosenMsg:
+		m.filelist.SetStatusFilter(msg.filter)
+		return m, nil
 
 	case ignoreMsg:
 		return m, m.handleIgnore(msg)

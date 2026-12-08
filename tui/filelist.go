@@ -48,7 +48,7 @@ type FileListModel struct {
 	width       int
 	height      int
 	dir         string
-	changedOnly bool // F: show only files that carry a status (M/C/?/A/R/U)
+	filter      statusFilter // F: which files are listed, by status
 	marked      map[string]bool
 	viewMode    FileViewMode
 	hideIgnored bool
@@ -71,8 +71,8 @@ const hideIgnoredAtStart = true
 // listView is how the file pane lists a directory: the view mode and
 // the status filter.
 type listView struct {
-	mode        FileViewMode
-	changedOnly bool
+	mode   FileViewMode
+	filter statusFilter
 }
 
 // lendView switches the list to a review's view and keeps the user's
@@ -84,8 +84,8 @@ func (m *FileListModel) lendView(to listView) {
 	if m.ownView != nil {
 		return
 	}
-	m.ownView = &listView{mode: m.viewMode, changedOnly: m.changedOnly}
-	m.viewMode, m.changedOnly = to.mode, to.changedOnly
+	m.ownView = &listView{mode: m.viewMode, filter: m.filter}
+	m.viewMode, m.filter = to.mode, to.filter
 }
 
 // returnView ends a loan: the view mode and status filter from before
@@ -94,7 +94,7 @@ func (m *FileListModel) returnView() {
 	if m.ownView == nil {
 		return
 	}
-	m.viewMode, m.changedOnly = m.ownView.mode, m.ownView.changedOnly
+	m.viewMode, m.filter = m.ownView.mode, m.ownView.filter
 	m.ownView = nil
 }
 
@@ -303,7 +303,7 @@ func (m FileListModel) rows() []fileRow {
 			if m.hideIgnored && sd.Ignored {
 				continue
 			}
-			if m.changedOnly && !m.subDirHasMatch(sd) {
+			if m.filter != filterAll && !m.subDirHasMatch(sd) {
 				continue
 			}
 			rows = append(rows, fileRow{subDir: sd, isDirHeader: true})
@@ -328,7 +328,7 @@ func (m FileListModel) showFile(f *cvs.FileEntry) bool {
 }
 
 func (m FileListModel) matchesFilter(status string) bool {
-	return !m.changedOnly || status != ""
+	return m.filter.matches(status)
 }
 
 func (m FileListModel) subDirHasMatch(sd *SubDirGroup) bool {
@@ -386,11 +386,11 @@ func (m *FileListModel) ToggleViewMode() {
 	m.offset = 0
 }
 
-// ToggleChangedOnly switches the status filter between all files and
-// only those that carry a status (M/C/?/A/R/U). The cursor returns to
-// the top because the row it was on may not survive the filter.
-func (m *FileListModel) ToggleChangedOnly() {
-	m.changedOnly = !m.changedOnly
+// SetStatusFilter sets which files are listed by status. The cursor
+// returns to the top because the row it was on may not survive the
+// filter.
+func (m *FileListModel) SetStatusFilter(f statusFilter) {
+	m.filter = f
 	m.cursor = 0
 	m.offset = 0
 }
@@ -549,8 +549,8 @@ func (m FileListModel) View() string {
 				} else {
 					chips = append(chips, "ignored:shown")
 				}
-				if m.changedOnly {
-					chips = append(chips, "filter:changed")
+				if chip := m.filter.chip(); chip != "" {
+					chips = append(chips, chip)
 				}
 				info := sd.Name + "/ · " + strings.Join(chips, " · ") +
 					" — " + countLabel(m.FileCount(), "file")

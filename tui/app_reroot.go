@@ -91,7 +91,7 @@ func (m *App) switchWorkDir(abs string) tea.Cmd {
 	list.hideIgnored = m.filelist.hideIgnored
 	list.viewMode = m.filelist.viewMode
 	list.expandAll = m.filelist.expandAll
-	list.changedOnly = m.filelist.changedOnly
+	list.filter = m.filelist.filter
 	m.filelist = list
 
 	m.module = moduleName(m.exec)

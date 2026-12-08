@@ -36,6 +36,7 @@ const (
 	DialogCheckoutModule // module picker after `cvs co -c` returns
 	DialogRecent         // recent repository changes (`H`), Enter jumps to History
 	DialogDeleteBackups  // the last question before the backup review deletes (`D` there)
+	DialogFilter         // the choice of status filters for the file list (`F`)
 )
 
 type DialogModel struct {
@@ -58,6 +59,10 @@ type DialogModel struct {
 	commitStatuses map[string]string
 	input          textinput.Model
 	conflict       *cvs.ConflictFile
+	// filterCurrent is the filter set when the filter dialog opened,
+	// filterCursor the row its cursor is on.
+	filterCurrent statusFilter
+	filterCursor  int
 	// scroll is the scrollable body shared by the help modal and the
 	// notice dialog — named for what it is, since it serves both.
 	scroll viewport.Model
@@ -709,6 +714,8 @@ func (m DialogModel) Update(msg tea.Msg) (DialogModel, tea.Cmd) {
 			return m.updateRemove(msg)
 		case DialogIgnore:
 			return m.updateIgnore(msg)
+		case DialogFilter:
+			return m.updateFilter(msg)
 		case DialogConflict:
 			return m.updateConflict(msg)
 		case DialogForceUpdate:
@@ -782,11 +789,22 @@ func (m DialogModel) Update(msg tea.Msg) (DialogModel, tea.Cmd) {
 
 // HandleMouse lets the wheel scroll the scrollable dialogs (help and
 // notice share the viewport; the recent-changes list moves its
-// cursor). Other dialog kinds are single-screen prompts — the mouse is
-// deliberately ignored there so a stray wheel flick over a
-// confirmation can't change anything.
-func (m *DialogModel) HandleMouse(msg tea.MouseMsg) {
+// cursor). In the filter dialog a left click on a row chooses it; a
+// click elsewhere is ignored and the dialog stays open. Other
+// dialog kinds are single-screen prompts — the mouse is deliberately
+// ignored there so a stray wheel flick over a confirmation can't
+// change anything. Returns the command of a click that chose
+// something, else nil.
+func (m *DialogModel) HandleMouse(msg tea.MouseMsg) tea.Cmd {
 	switch m.kind {
+	case DialogFilter:
+		if msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress {
+			if choice, ok := m.filterChoiceAt(msg.X, msg.Y); ok {
+				closed, cmd := m.chooseFilter(choice.filter)
+				*m = closed
+				return cmd
+			}
+		}
 	case DialogHelp, DialogNotice:
 		switch msg.Button {
 		case tea.MouseButtonWheelUp:
@@ -803,6 +821,7 @@ func (m *DialogModel) HandleMouse(msg tea.MouseMsg) {
 		}
 		m.recentOffset = ensureCursorVisible(m.recentCursor, m.recentOffset, m.recentVisibleRows())
 	}
+	return nil
 }
 
 // recentVisibleRows is the row budget for the recent-changes list:
@@ -1105,6 +1124,8 @@ func (m DialogModel) View() string {
 		content = m.viewRemove()
 	case DialogIgnore:
 		content = m.viewIgnore()
+	case DialogFilter:
+		content = m.viewFilter()
 	case DialogConflict:
 		content = m.viewConflict()
 	case DialogForceUpdate:

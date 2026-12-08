@@ -56,6 +56,61 @@ type FileListModel struct {
 	// every directory change would refold what the user just unfolded —
 	// which is the one thing the old sub mode did well.
 	expandAll bool
+	// overlay is set while a review shows its own files in the list
+	// (the backup review); nil otherwise.
+	overlay *listOverlay
+}
+
+// listOverlay is what a review lays over the file rows in place of the
+// working copy's own: its selection instead of the marks for commit, a
+// word per file, and names shifted sideways.
+type listOverlay struct {
+	// selected is the review's selection, shown and toggled where the
+	// marks are otherwise. The marks themselves stay as they are.
+	selected map[string]bool
+	// notes is the word shown before the size, by path ("identical",
+	// "deleted"); a path without one shows none.
+	notes map[string]string
+	// shift is how many cells of every name are cut off at the left, so
+	// the end of a name longer than the column can be read.
+	shift int
+}
+
+// noteWidth is the width of the note column: that of the longest note.
+func (o *listOverlay) noteWidth() int {
+	w := 0
+	for _, note := range o.notes {
+		w = max(w, lipgloss.Width(note))
+	}
+	return w
+}
+
+// shifted cuts the overlay's shift off the left of name, marking the
+// cut with "…".
+func (o *listOverlay) shifted(name string) string {
+	if o.shift <= 0 {
+		return name
+	}
+	if o.shift >= lipgloss.Width(name) {
+		return "…"
+	}
+	return "…" + ansi.TruncateLeft(name, o.shift, "")
+}
+
+// toggled is the set Space works on: the review's selection while an
+// overlay is set, the marks for commit otherwise.
+func (m FileListModel) toggled() map[string]bool {
+	if m.overlay != nil {
+		return m.overlay.selected
+	}
+	return m.marked
+}
+
+// togglable reports whether Space on a directory header takes f along:
+// under an overlay every listed file, otherwise the files that carry a
+// status — a clean file has nothing to commit.
+func (m FileListModel) togglable(f *cvs.FileEntry) bool {
+	return m.overlay != nil || f.Status != ""
 }
 
 func NewFileListModel() FileListModel {
@@ -358,61 +413,52 @@ func (m FileListModel) Update(msg tea.Msg) (FileListModel, tea.Cmd) {
 			m.cursor = clamp(m.cursor-m.height, 0, max(0, len(rows)-1))
 			m.ensureVisible()
 		case key.Matches(msg, keys.Space):
+			// The marks for commit, or under an overlay the review's
+			// selection (toggled).
+			set := m.toggled()
 			if f := m.SelectedFile(); f != nil {
 				// Toggle individual file
-				if m.marked[f.Path] {
-					delete(m.marked, f.Path)
+				if set[f.Path] {
+					delete(set, f.Path)
 				} else {
-					m.marked[f.Path] = true
+					set[f.Path] = true
 				}
 			} else if m.cursor < len(rows) && rows[m.cursor].isDirHeader {
+				// A directory header toggles its files: the main header
+				// every visible one, a subdirectory's header its own.
+				// Without an overlay only files with a non-clean status
+				// (togglable): cvs commit would ignore clean ones, and
+				// including them confused users who pressed Space on the
+				// header to "select all" and ended up with a wall of
+				// marks on untouched files. Mirrors the global
+				// `A`/toggleDirFiles semantic.
 				sd := rows[m.cursor].subDir
+				var all []string
 				if sd.Path == m.dir {
-					// Main directory header — toggle every visible file
-					// that has a non-clean status. Clean files are skipped
-					// (cvs commit would ignore them anyway, and including
-					// them confused users who pressed Space-on-header to
-					// "select all" and ended up with a wall of marks on
-					// untouched files). Mirrors the subdir-header branch
-					// below and the global `A`/toggleDirFiles semantic.
-					var all []string
 					for _, r := range rows {
-						if r.file != nil && r.file.Status != "" {
+						if r.file != nil && m.togglable(r.file) {
 							all = append(all, r.file.Path)
 						}
 					}
-					allMarked := true
-					for _, p := range all {
-						if !m.marked[p] {
-							allMarked = false
-							break
-						}
-					}
-					for _, p := range all {
-						if allMarked {
-							delete(m.marked, p)
-						} else {
-							m.marked[p] = true
-						}
-					}
 				} else {
-					// Subdirectory header — toggle files in this subdir
-					allMarked := true
-					for _, f := range sd.Files {
-						if f.Status != "" && !m.marked[f.Path] {
-							allMarked = false
-							break
+					for i := range sd.Files {
+						if m.togglable(&sd.Files[i]) {
+							all = append(all, sd.Files[i].Path)
 						}
 					}
-					for _, f := range sd.Files {
-						if f.Status == "" {
-							continue
-						}
-						if allMarked {
-							delete(m.marked, f.Path)
-						} else {
-							m.marked[f.Path] = true
-						}
+				}
+				allSet := true
+				for _, p := range all {
+					if !set[p] {
+						allSet = false
+						break
+					}
+				}
+				for _, p := range all {
+					if allSet {
+						delete(set, p)
+					} else {
+						set[p] = true
 					}
 				}
 			}
@@ -471,7 +517,9 @@ func (m FileListModel) View() string {
 				}
 				info := sd.Name + "/ · " + strings.Join(chips, " · ") +
 					" — " + countLabel(m.FileCount(), "file")
-				if len(m.marked) > 0 {
+				if m.overlay != nil {
+					info += fmt.Sprintf(", %d selected", len(m.overlay.selected))
+				} else if len(m.marked) > 0 {
 					info += fmt.Sprintf(", %d marked", len(m.marked))
 				}
 				line = " " + titleStyle.Render(info)
@@ -499,7 +547,7 @@ func (m FileListModel) View() string {
 			// File row
 			f := row.file
 			mark := " "
-			if m.marked[f.Path] {
+			if m.toggled()[f.Path] {
 				mark = "*"
 			}
 
@@ -544,9 +592,19 @@ func (m FileListModel) View() string {
 			// non-ASCII byte. ansi.Truncate and lipgloss.Width both
 			// count display cells.
 			nameWidth := max(1, m.width-20)
-			nameCell := withEncodingTag(name, f.EncodingIssue, nameWidth)
-			line = fmt.Sprintf(" %s %s  %s %8s",
-				mark, status, padCells(nameCell, nameWidth), size)
+			if m.overlay == nil {
+				nameCell := withEncodingTag(name, f.EncodingIssue, nameWidth)
+				line = fmt.Sprintf(" %s %s  %s %8s",
+					mark, status, padCells(nameCell, nameWidth), size)
+			} else {
+				// A review's row: the name shifted as asked, then the
+				// review's word for the file in a column of its own.
+				noteWidth := m.overlay.noteWidth()
+				nameWidth = max(1, nameWidth-noteWidth-1)
+				line = fmt.Sprintf(" %s %s  %s %s %8s",
+					mark, status, padCells(m.overlay.shifted(name), nameWidth),
+					padCells(m.overlay.notes[f.Path], noteWidth), size)
+			}
 		}
 
 		if i == m.cursor {

@@ -39,7 +39,7 @@ type TreeModel struct {
 	height      int
 	offset      int
 	showFiles   bool // when false, tree only shows directories (Variant A)
-	hideIgnored bool // mirror of FileListModel.hideIgnored, kept in sync by App
+	hideIgnored bool // mirror of FileListModel.hideIgnored, set together by App.setHideIgnored
 	// gen is the root generation this tree was built for (App.rootGen);
 	// the listings it loads asynchronously carry it so a scan of a
 	// root the app has since left is dropped instead of grafted in.
@@ -49,7 +49,7 @@ type TreeModel struct {
 func NewTreeModel(workDir string) TreeModel {
 	return TreeModel{
 		workDir:     workDir,
-		hideIgnored: true, // matches FileListModel default
+		hideIgnored: hideIgnoredAtStart,
 	}
 }
 

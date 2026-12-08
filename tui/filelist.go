@@ -64,6 +64,10 @@ type FileListModel struct {
 	ownView *listView
 }
 
+// hideIgnoredAtStart is whether ignored files are hidden when lazycvs
+// starts, for the file list and the tree alike.
+const hideIgnoredAtStart = true
+
 // listView is how the file pane lists a directory: the view mode and
 // the status filter.
 type listView struct {
@@ -149,7 +153,7 @@ func (m FileListModel) togglable(f *cvs.FileEntry) bool {
 func NewFileListModel() FileListModel {
 	return FileListModel{
 		marked:      make(map[string]bool),
-		hideIgnored: true,
+		hideIgnored: hideIgnoredAtStart,
 	}
 }
 

@@ -229,11 +229,7 @@ func (m *App) handleGlobalKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	// pane returns left). The Ctrl-modified variants (FocusL/R/C/Up) and
 	// Tab remain the explicit, unconditional pane jumps.
 	case key.Matches(msg, keys.HideIgnored) && (m.activeTab == TabTree || m.activeTab == TabFavorites):
-		m.filelist.hideIgnored = !m.filelist.hideIgnored
-		m.filelist.cursor = 0
-		m.filelist.offset = 0
-		m.tree.SetHideIgnored(m.filelist.hideIgnored)
-		m.updateFileList()
+		m.setHideIgnored(!m.filelist.hideIgnored)
 		return nil, true
 	case key.Matches(msg, keys.ClearMarks) && m.focus != PanelConsole:
 		// Deselect all — drops the whole worklist in one stroke, from
@@ -333,6 +329,19 @@ func (m *App) handleGlobalKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	return nil, false
+}
+
+// setHideIgnored switches "hide ignored files" for the file list and
+// the tree together — the one place that sets it while the app runs,
+// so the two panes cannot disagree. The list's cursor returns to the
+// top because its row may be hidden now.
+// Side effects: rebuilds the tree's rows and the file list.
+func (m *App) setHideIgnored(hide bool) {
+	m.filelist.hideIgnored = hide
+	m.filelist.cursor = 0
+	m.filelist.offset = 0
+	m.tree.SetHideIgnored(hide)
+	m.updateFileList()
 }
 
 func (m *App) delegateKey(msg tea.KeyMsg) tea.Cmd {

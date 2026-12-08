@@ -30,10 +30,15 @@ type InTheWayEntry struct {
 
 // UpdateResult holds the parsed result of a CVS update operation.
 type UpdateResult struct {
-	Updated   []FileEntry     `json:"updated"`
-	Modified  []FileEntry     `json:"modified"`
-	Conflicts []FileEntry     `json:"conflicts"`
-	Untracked []FileEntry     `json:"untracked"`
+	Updated   []FileEntry `json:"updated"`
+	Modified  []FileEntry `json:"modified"`
+	Conflicts []FileEntry `json:"conflicts"`
+	Untracked []FileEntry `json:"untracked"`
+	// Added and Removed are files scheduled for addition (A) and for
+	// removal (R). An update leaves them as they are; the next commit
+	// carries them out.
+	Added     []FileEntry     `json:"added"`
+	Removed   []FileEntry     `json:"removed"`
 	InTheWay  []InTheWayEntry `json:"in_the_way"`
 	StaleDirs []string        `json:"stale_dirs"`
 	// NewDirs are directories a dry run skipped because it would have

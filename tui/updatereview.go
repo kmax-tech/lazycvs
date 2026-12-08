@@ -73,15 +73,20 @@ func (r updateReview) active() bool { return r.phase != reviewOff }
 func (r updateReview) listsFiles() bool { return r.phase >= reviewPreview }
 
 // hasLocalChanges reports whether the preview holds files a plain
-// update would not simply replace (M or C) — the case in which "server
-// wins" is a different action from "update".
+// update would not simply replace (M, C, or R: a scheduled removal) —
+// the case in which "server wins" is a different action from "update".
+// A file scheduled for addition (A) does not count: "server wins"
+// leaves it alone as well.
 func (r updateReview) hasLocalChanges() bool {
 	c := countEntries(r.entries)
-	return c.modified+c.conflicts > 0
+	return c.modified+c.conflicts+c.removed > 0
 }
 
 // previewEntries turns a dry run into review entries. Unknown files
-// (`?`) are left out: an update does not touch them.
+// (`?`) are left out: an update does not touch them. Files scheduled
+// for removal or addition (R, A) are listed although an update leaves
+// them alone too: they are local changes, and a preview without them
+// would call a working copy that has only those "up to date".
 func previewEntries(dry *cvs.UpdateResult) map[string]string {
 	entries := updateEntries(dry)
 	for _, f := range dry.InTheWay {
@@ -109,6 +114,12 @@ func updateEntries(done *cvs.UpdateResult) map[string]string {
 	for _, f := range done.Conflicts {
 		entries[f.Path] = "C"
 	}
+	for _, f := range done.Added {
+		entries[f.Path] = "A"
+	}
+	for _, f := range done.Removed {
+		entries[f.Path] = "R"
+	}
 	return entries
 }
 
@@ -129,7 +140,7 @@ func forceEntries(o revertOutcome) map[string]string {
 // reviewCounts is how many entries carry each code, in the order the
 // bar names them.
 type reviewCounts struct {
-	fetched, modified, conflicts, blocked, newDirs int
+	fetched, modified, conflicts, removed, added, blocked, newDirs int
 }
 
 func countEntries(entries map[string]string) reviewCounts {
@@ -142,6 +153,10 @@ func countEntries(entries map[string]string) reviewCounts {
 			c.modified++
 		case "C":
 			c.conflicts++
+		case "R":
+			c.removed++
+		case "A":
+			c.added++
 		case "!":
 			c.blocked++
 		case "+":
@@ -189,7 +204,8 @@ func (r updateReview) barText(label string, now time.Time) string {
 	case reviewPreview:
 		text := "Update " + label + " — " + joinCounts(
 			countPart{c.fetched, "U"}, countPart{c.modified, "M"},
-			countPart{c.conflicts, "C"}, countPart{c.blocked, "blocked"},
+			countPart{c.conflicts, "C"}, countPart{c.removed, "R"}, countPart{c.added, "A"},
+			countPart{c.blocked, "blocked"},
 			countPart{c.newDirs, newDirWord(c.newDirs)}) + "  u:update"
 		if r.hasLocalChanges() {
 			text += "  U:server wins"
@@ -205,8 +221,9 @@ func (r updateReview) barText(label string, now time.Time) string {
 		}
 		return text
 	case reviewResult:
+		// kept: every local change the update left as it was.
 		done := joinCounts(
-			countPart{c.fetched, "fetched"}, countPart{c.modified, "kept"},
+			countPart{c.fetched, "fetched"}, countPart{c.modified + c.removed + c.added, "kept"},
 			countPart{c.conflicts, "conflict"}, countPart{c.blocked, "blocked"},
 			countPart{r.backups, backupSuffix})
 		what, ok := "Update of ", "Updated "
@@ -241,7 +258,8 @@ func (r updateReview) shownCode(code string) string {
 // subdirectory — the shape updateFileListForDir produces from disk.
 // Entries outside the target are not listed. sizeOf returns a file's
 // size, or false when it is not on disk (a file that exists only on
-// the server).
+// the server, or one scheduled for removal, which is gone locally and
+// not marked as server-only).
 func (r updateReview) listing(sizeOf func(path string) (int64, bool)) (dir string, files []cvs.FileEntry, subDirs []SubDirGroup) {
 	var entries []cvs.FileEntry
 	for path, code := range r.entries {
@@ -249,7 +267,7 @@ func (r updateReview) listing(sizeOf func(path string) (int64, bool)) (dir strin
 			continue
 		}
 		size, onDisk := sizeOf(path)
-		entries = append(entries, cvs.FileEntry{Path: path, Status: r.shownCode(code), Size: size, ServerOnly: !onDisk, IsDir: code == "+"})
+		entries = append(entries, cvs.FileEntry{Path: path, Status: r.shownCode(code), Size: size, ServerOnly: !onDisk && code != "R", IsDir: code == "+"})
 	}
 	files, subDirs = groupBelow(r.target, entries)
 	// The groups count by the entries' own codes, not by the codes shown.

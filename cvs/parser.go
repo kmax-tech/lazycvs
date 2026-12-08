@@ -40,6 +40,10 @@ func ParseUpdate(stdout, stderr, workDir string) *UpdateResult {
 			result.Conflicts = append(result.Conflicts, entry)
 		case "?":
 			result.Untracked = append(result.Untracked, entry)
+		case "A":
+			result.Added = append(result.Added, entry)
+		case "R":
+			result.Removed = append(result.Removed, entry)
 		}
 	}
 

@@ -129,3 +129,19 @@ func TestParseInTheWay(t *testing.T) {
 		})
 	}
 }
+
+// A dry run names files scheduled for addition and removal (recorded
+// from cvs 1.12.13 on the demo copy: "A docs/TODO.md", "R
+// docs/old-spec.md").
+func TestParseUpdateKeepsScheduledAdditionsAndRemovals(t *testing.T) {
+	r := ParseUpdate("A docs/TODO.md\nR docs/old-spec.md\nM a.txt\n", "", "")
+	if len(r.Added) != 1 || r.Added[0].Path != "docs/TODO.md" {
+		t.Errorf("Added = %v, want docs/TODO.md", r.Added)
+	}
+	if len(r.Removed) != 1 || r.Removed[0].Path != "docs/old-spec.md" {
+		t.Errorf("Removed = %v, want docs/old-spec.md", r.Removed)
+	}
+	if len(r.Modified) != 1 {
+		t.Errorf("Modified = %v, want a.txt alone", r.Modified)
+	}
+}

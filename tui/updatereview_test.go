@@ -436,3 +436,35 @@ func TestForceUpdateFromPreviewAlwaysEndsTheRun(t *testing.T) {
 		t.Error("the review is still running after the force update came back failed")
 	}
 }
+
+// Files scheduled for removal (R) or addition (A) are part of the
+// preview: an update leaves them as they are, and a dry run that names
+// nothing else is not "no local changes". A removal counts as a local
+// change "server wins" would undo; an addition does not.
+func TestReviewListsScheduledRemovalsAndAdditions(t *testing.T) {
+	dry := cvs.ParseUpdate("R sub/gone.txt\nA sub/fresh.txt\n", "", "")
+	got := previewEntries(dry)
+	if len(got) != 2 || got["sub/gone.txt"] != "R" || got["sub/fresh.txt"] != "A" {
+		t.Fatalf("previewEntries = %v, want the R and the A file", got)
+	}
+	r := updateReview{phase: reviewPreview, target: ".", entries: got}
+	if bar := r.barText("./", time.Time{}); !strings.Contains(bar, "1 R · 1 A") || !strings.Contains(bar, "U:server wins") {
+		t.Errorf("preview bar = %q, want the two counts and the server-wins key", bar)
+	}
+	if (updateReview{entries: map[string]string{"a": "A"}}).hasLocalChanges() {
+		t.Error("hasLocalChanges = true with only an added file, which server wins leaves alone")
+	}
+	_, files, subDirs := r.listing(func(string) (int64, bool) { return 0, false })
+	if len(files) != 0 || len(subDirs) != 1 || len(subDirs[0].Files) != 2 {
+		t.Fatalf("listing = %v %v, want both files under sub", files, subDirs)
+	}
+	for _, f := range subDirs[0].Files {
+		if f.Path == "sub/gone.txt" && f.ServerOnly {
+			t.Error("the removed file is listed as existing only on the server")
+		}
+	}
+	r.phase = reviewResult
+	if bar := r.barText("./", time.Time{}); !strings.Contains(bar, "2 kept") {
+		t.Errorf("result bar = %q, want both files counted as kept", bar)
+	}
+}

@@ -115,10 +115,10 @@ func (m App) keyContext() keyContext {
 		ctx.marked++
 		// statusMap for the same reason: the key bar is rendered on
 		// every frame and must not read the disk once per mark.
-		switch m.statusMap[path] {
-		case "M", "C":
+		switch status := m.statusMap[path]; {
+		case isRevertable(status):
 			ctx.markedRevertable++
-		case "?":
+		case status == "?":
 			ctx.markedUntracked++
 		}
 	}
@@ -237,7 +237,7 @@ func canCommit(ctx keyContext) bool {
 // canRevert: bulk over the revertable marks, else the cursor row — and
 // only M/C have anything to revert.
 func canRevert(ctx keyContext) bool {
-	return ctx.markedRevertable > 0 || ctx.status == "M" || ctx.status == "C"
+	return ctx.markedRevertable > 0 || isRevertable(ctx.status)
 }
 
 // canIgnore: ignoring means writing a .cvsignore pattern, which is

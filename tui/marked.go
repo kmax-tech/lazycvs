@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -180,10 +181,8 @@ func (m MarkedTabModel) ViewLeft() string {
 }
 
 func (m MarkedTabModel) viewCommitFiles() string {
-	counts := m.CountByStatus()
-	// Universal commit candidates: ?, A, M, C, R. ? files get cvs-added first.
-	committable := counts["?"] + counts["A"] + counts["M"] + counts["C"] + counts["R"]
-	header := titleStyle.Render(fmt.Sprintf(" commit (%d of %d)", committable, len(m.files)))
+	// ? files get cvs-added first.
+	header := titleStyle.Render(fmt.Sprintf(" commit (%d of %d)", len(m.CommittablePaths()), len(m.files)))
 	var lines []string
 	lines = append(lines, header)
 
@@ -227,6 +226,17 @@ func (m MarkedTabModel) viewCommitFiles() string {
 	return strings.Join(lines, "\n")
 }
 
+// revertableStatuses are the statuses a revert has something to undo
+// for: local changes (M) and conflicts (C). The one list — the revert
+// gates, the force update and the key bar all read it.
+var revertableStatuses = []string{"M", "C"}
+
+// isRevertable reports whether a file in this status has local content
+// a revert (or a force update) would replace.
+func isRevertable(status string) bool {
+	return slices.Contains(revertableStatuses, status)
+}
+
 // isCommittable reports whether `cvs commit` will produce a meaningful change
 // for a file in the given status. ? files are added first then committed; A
 // becomes an initial revision; M/C produce a content commit; R commits the
@@ -249,8 +259,7 @@ func (m MarkedTabModel) ViewRight() string {
 }
 
 func (m MarkedTabModel) viewCommit() string {
-	mc := m.CountByStatus()
-	n := mc["M"] + mc["C"]
+	n := len(m.CommittablePaths())
 
 	var b strings.Builder
 	b.WriteString(titleStyle.Render(" commit ("+countLabel(n, "file")+")") + "\n\n")

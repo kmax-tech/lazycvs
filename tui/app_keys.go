@@ -404,7 +404,7 @@ func (m *App) delegateKey(msg tea.KeyMsg) tea.Cmd {
 			var revertable []string
 			statuses := make(map[string]string, len(marked))
 			for _, p := range marked {
-				if s := m.resolveFileStatus(p); s == "M" || s == "C" {
+				if s := m.resolveFileStatus(p); isRevertable(s) {
 					revertable = append(revertable, p)
 					statuses[p] = s
 				}
@@ -684,7 +684,7 @@ func (m *App) delegateKey(msg tea.KeyMsg) tea.Cmd {
 				// `r` in other tabs. The dialog dispatch carries the
 				// status map across so the action handler picks the
 				// right cvs sequence per file.
-				if paths := m.markedTab.PathsByStatus("M", "C"); len(paths) > 0 {
+				if paths := m.markedTab.PathsByStatus(revertableStatuses...); len(paths) > 0 {
 					statuses := make(map[string]string, len(paths))
 					for _, p := range paths {
 						statuses[p] = m.resolveFileStatus(p)
@@ -709,7 +709,7 @@ func (m *App) delegateKey(msg tea.KeyMsg) tea.Cmd {
 				}
 			case key.Matches(msg, keys.ForceUpdate):
 				// Force update: cvs update -C (needs confirmation)
-				if paths := m.markedTab.PathsByStatus("M", "C"); len(paths) > 0 {
+				if paths := m.markedTab.PathsByStatus(revertableStatuses...); len(paths) > 0 {
 					m.dialog.OpenForceUpdate(paths)
 				}
 			case key.Matches(msg, keys.Enter):

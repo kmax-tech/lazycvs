@@ -110,3 +110,27 @@ func TestRestoreBackupsInSubtreeReportsAnUnreadableDirectory(t *testing.T) {
 		t.Errorf("unread console errors = %d, want 1 for sub/locked", app.cmdLog.UnreadErrors())
 	}
 }
+
+// The two titles of the Marked tab's commit view count the same set:
+// everything a commit takes (?, A, M, C, R). The right one counted M
+// and C only, so a commit of new or removed files read "commit (0
+// files)" beside "commit (2 of 2)".
+func TestMarkedCommitTitlesCountTheSameSet(t *testing.T) {
+	m := NewMarkedTabModel()
+	m.files = []markedFile{{path: "new.txt", status: "?"}, {path: "gone.txt", status: "R"}, {path: "clean.txt", status: ""}}
+	m.mode = MarkedCommit
+	if left := m.viewCommitFiles(); !strings.Contains(left, "commit (2 of 3)") {
+		t.Errorf("left title: %q", strings.SplitN(left, "\n", 2)[0])
+	}
+	if right := m.viewCommit(); !strings.Contains(right, "commit (2 files)") {
+		t.Errorf("right title: %q", strings.SplitN(right, "\n", 2)[0])
+	}
+}
+
+func TestIsRevertable(t *testing.T) {
+	for status, want := range map[string]bool{"M": true, "C": true, "": false, "?": false, "A": false, "R": false, "U": false} {
+		if isRevertable(status) != want {
+			t.Errorf("isRevertable(%q) = %v, want %v", status, !want, want)
+		}
+	}
+}
